@@ -1,0 +1,157 @@
+version: '3.9'
+
+services:
+  # Payment Orchestrator
+  payment-orchestrator:
+    build:
+      context: ./payment-orchestrator
+      dockerfile: Dockerfile
+    container_name: apex-payment-orchestrator
+    ports:
+      - "8090:8090"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/apex
+      SPRING_DATASOURCE_USERNAME: apex_user
+      SPRING_DATASOURCE_PASSWORD: apex_password
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PASSWORD: apex_redis_password
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9093
+      APEX_SERVICES_LEDGER_URL: http://ledger-service:8091
+      APEX_SERVICES_TREASURY_URL: http://treasury-service:8092
+      APEX_SERVICES_FX_URL: http://fx-service:8093
+      APEX_SERVICES_COMPLIANCE_URL: http://compliance-service:8094
+      APEX_BANKS_US_URL: http://fake-bank-us:8080
+      APEX_BANKS_CA_URL: http://fake-bank-ca:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - apex-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8090/actuator/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  # Ledger Service
+  ledger-service:
+    build:
+      context: ./ledger-service
+      dockerfile: Dockerfile
+    container_name: apex-ledger-service
+    ports:
+      - "8091:8091"
+    environment:
+      NODE_ENV: production
+      PORT: 8091
+      DATABASE_URL: postgresql://apex_user:apex_password@postgres:5432/apex
+      REDIS_URL: redis://:apex_redis_password@redis:6379
+      KAFKA_BROKERS: kafka:9093
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - apex-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8091/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  # Treasury Service
+  treasury-service:
+    build:
+      context: ./treasury-service
+      dockerfile: Dockerfile
+    container_name: apex-treasury-service
+    ports:
+      - "8092:8092"
+    environment:
+      NODE_ENV: production
+      PORT: 8092
+      DATABASE_URL: postgresql://apex_user:apex_password@postgres:5432/apex
+      REDIS_URL: redis://:apex_redis_password@redis:6379
+      KAFKA_BROKERS: kafka:9093
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - apex-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8092/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  # FX Service
+  fx-service:
+    build:
+      context: ./fx-service
+      dockerfile: Dockerfile
+    container_name: apex-fx-service
+    ports:
+      - "8093:8093"
+    environment:
+      NODE_ENV: production
+      PORT: 8093
+      DATABASE_URL: postgresql://apex_user:apex_password@postgres:5432/apex
+      REDIS_URL: redis://:apex_redis_password@redis:6379
+      RATE_PROVIDER_URL: https://api.exchangerate-api.com/v4/latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - apex-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8093/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  # Compliance Service
+  compliance-service:
+    build:
+      context: ./compliance-service
+      dockerfile: Dockerfile
+    container_name: apex-compliance-service
+    ports:
+      - "8094:8094"
+    environment:
+      NODE_ENV: production
+      PORT: 8094
+      DATABASE_URL: postgresql://apex_user:apex_password@postgres:5432/apex
+      REDIS_URL: redis://:apex_redis_password@redis:6379
+      KAFKA_BROKERS: kafka:9093
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - apex-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8094/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+networks:
+  apex-network:
+    external: true
