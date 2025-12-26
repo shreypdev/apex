@@ -1,0 +1,31 @@
+{
+  "id": "fx-wise-usd-cad-rate",
+  "name": "Wise API - USD to CAD Exchange Rate",
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/v1/rates",
+    "queryParameters": {
+      "source": {
+        "equalTo": "USD"
+      },
+      "target": {
+        "equalTo": "CAD"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "rate": 1.3525,
+      "source": "USD",
+      "target": "CAD",
+      "time": "{{now format='yyyy-MM-dd\\'T\\'HH:mm:ss\\'Z\\''}}",
+      "provider": "WISE"
+    },
+    "transformers": ["response-template"]
+  }
+}
+

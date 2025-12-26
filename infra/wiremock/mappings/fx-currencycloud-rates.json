@@ -1,0 +1,41 @@
+{
+  "id": "fx-currencycloud-usd-cad-rate",
+  "name": "CurrencyCloud API - USD to CAD Exchange Rate",
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/v2/rates/detailed",
+    "queryParameters": {
+      "buy_currency": {
+        "equalTo": "CAD"
+      },
+      "sell_currency": {
+        "equalTo": "USD"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "settlement_cut_off_time": "{{now offset='2 hours' format='yyyy-MM-dd\\'T\\'HH:mm:ss\\'+00:00'}}",
+      "currency_pair": "USDCAD",
+      "client_buy_currency": "CAD",
+      "client_sell_currency": "USD",
+      "client_buy_amount": null,
+      "client_sell_amount": null,
+      "fixed_side": "sell",
+      "mid_market_rate": "1.3530",
+      "core_rate": "1.3520",
+      "partner_rate": null,
+      "client_rate": "1.3510",
+      "deposit_required": false,
+      "deposit_amount": "0.00",
+      "deposit_currency": "USD",
+      "provider": "CURRENCYCLOUD"
+    },
+    "transformers": ["response-template"]
+  }
+}
+

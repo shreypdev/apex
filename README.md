@@ -65,6 +65,86 @@ APEX is a modern payment rail designed to facilitate instant cross-border USD/CA
 | **Marketplaces** | Cross-border payouts | Freelance platforms |
 | **Banks** | White-label FX corridor | Regional banks |
 
+## 🌍 Real-World Example: Alice Pays Bob
+
+Let's walk through a **concrete example** of how APEX works in practice:
+
+### The Scenario
+
+> **Alice** (in New York) needs to pay **Bob** (in Toronto) $1,000 USD for freelance design work.  
+> Alice uses **RemitNow**, a fintech app that has integrated APEX's API.
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                    🎬 THE COMPLETE STORY                                      │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+👤 ALICE (New York)                    👤 BOB (Toronto)
+   │                                      │
+   │  "I need to pay Bob $1000           │  "I completed the design
+   │   for his design work"              │   work, waiting for payment"
+   │                                      │
+   ▼                                      │
+┌──────────────────┐                      │
+│  📱 RemitNow App │ ◄── Alice opens the app, enters:
+│  (Fintech)       │     • Bob's Canadian bank details
+│                  │     • Amount: $1,000 USD
+│  "Send $1000 to  │     • Purpose: "Freelance payment"
+│   Bob in Canada" │
+└────────┬─────────┘
+         │
+         │ RemitNow calls APEX API
+         │ (Alice never sees APEX)
+         ▼
+┌──────────────────────────────────────────────────────────────────────────┐
+│                           🛤️ APEX PAYMENT RAIL                           │
+│                                                                          │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐    │
+│  │ Compliance  │  │     FX      │  │  Treasury   │  │   Ledger    │    │
+│  │   Check     │→ │   Quote     │→ │  Reserve    │→ │   Entry     │    │
+│  │             │  │             │  │             │  │             │    │
+│  │ ✓ KYC Pass  │  │ Rate: 1.35  │  │ Reserved    │  │ Debit USD   │    │
+│  │ ✓ No OFAC   │  │ Fee: $2.50  │  │ CAD $1,350  │  │ Credit CAD  │    │
+│  │ ✓ AML Clear │  │ Lock: 30s   │  │             │  │             │    │
+│  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘    │
+│                                                                          │
+│  Settlement via partner banks:                                           │
+│  • Wells Fargo (US) ──ACH──► APEX receives Alice's $1,000               │
+│  • RBC (Canada) ──EFT──► Bob receives CAD $1,350                        │
+│                                                                          │
+└──────────────────────────────────────────────────────────────────────────┘
+         │
+         │ APEX sends webhook to RemitNow
+         ▼
+┌──────────────────┐                      ┌──────────────────┐
+│  📱 RemitNow App │                      │  🏦 Bob's Bank   │
+│                  │                      │  (TD Bank)       │
+│  "Transfer       │                      │                  │
+│   Complete! ✅"   │                      │  +CAD $1,350.00  │
+│                  │                      │  "From: Alice    │
+│  Alice sees:     │                      │   via RemitNow"  │
+│  • Sent: $1,000  │                      │                  │
+│  • Bob gets:     │                      │  Bob sees the    │
+│    CAD $1,350    │                      │  deposit! 🎉     │
+│  • Fee: $2.50    │                      │                  │
+└──────────────────┘                      └──────────────────┘
+```
+
+### What Each Party Sees
+
+| Party | Experience | Sees APEX? |
+|-------|------------|------------|
+| **Alice** (sender) | "I used RemitNow to send money to Bob" | ❌ No |
+| **Bob** (recipient) | "I got paid via RemitNow" | ❌ No |
+| **RemitNow** (fintech) | "We used APEX API for the transfer" | ✅ Yes |
+| **Banks** | "We processed ACH/EFT transactions" | ❌ No (just see APEX as a client) |
+
+### The Key Insight
+
+> **APEX is invisible to end users.** We're the infrastructure layer that makes RemitNow's "Send money to Canada" button actually work. RemitNow focuses on their app/UX, and we handle the complex payment orchestration behind the scenes.
+
+This is exactly like how **Stripe** powers payments for millions of websites (users never see Stripe), or how **Twilio** powers SMS (users just see messages from apps).
+
 ## 💰 Real-World Transaction Flow
 
 Here's how a real USD→CAD transfer works through APEX:
@@ -109,7 +189,9 @@ Here's how a real USD→CAD transfer works through APEX:
    │  Step 4: Ledger Entry                                        │
    │          • Double-entry accounting                           │
    │          • Debit: Customer USD account                       │
-   │          • Credit: APEX USD pool → CAD pool → Destination   │
+   │          • Credit: APEX USD pool                             │
+   │          • Debit: APEX CAD pool                              │
+   │          • Credit: Destination CAD account                   │
    └─────────────────────────────────────────────────────────────┘
                                 │
                                 ▼
@@ -119,12 +201,14 @@ Here's how a real USD→CAD transfer works through APEX:
    │  ┌─────────────┐    ACH/FedNow    ┌─────────────┐          │
    │  │ Customer's  │ ───────────────► │ APEX's US   │          │
    │  │ US Bank     │                  │ Partner Bank│          │
+   │  │ (Chase)     │                  │ (Wells Fargo)│         │
    │  └─────────────┘                  └─────────────┘          │
    │                                                              │
    │  CA LEG (Credit $1347.50 CAD):                              │
    │  ┌─────────────┐    EFT/Interac   ┌─────────────┐          │
    │  │ APEX's CA   │ ───────────────► │ Recipient's │          │
    │  │ Partner Bank│                  │ CA Bank     │          │
+   │  │ (RBC)       │                  │ (TD Bank)   │          │
    │  └─────────────┘                  └─────────────┘          │
    └─────────────────────────────────────────────────────────────┘
                                 │
@@ -138,6 +222,7 @@ Here's how a real USD→CAD transfer works through APEX:
    │    "source_amount": 1000.00,                                 │
    │    "destination_amount": 1347.50,                            │
    │    "fx_rate": 1.3475,                                        │
+   │    "fee": 2.50,                                              │
    │    "completed_at": "2025-12-25T15:30:00Z"                   │
    │  }                                                           │
    └─────────────────────────────────────────────────────────────┘
@@ -165,6 +250,31 @@ Here's how a real USD→CAD transfer works through APEX:
 
 ### Revenue Model
 
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    APEX REVENUE STREAMS                          │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  1. FX SPREAD (Primary Revenue)                                 │
+│     • Mid-market rate: 1.3500                                   │
+│     • Our rate to customer: 1.3475 (25 bps spread)              │
+│     • On $1M daily volume = ~$250/day = $91K/year               │
+│                                                                  │
+│  2. TRANSACTION FEES                                             │
+│     • Per-transfer fee: $0.50 - $2.50                           │
+│     • Volume tiers for large customers                          │
+│                                                                  │
+│  3. API ACCESS                                                   │
+│     • Monthly platform fee: $500-5000/month                     │
+│     • Based on API calls and features                           │
+│                                                                  │
+│  4. FLOAT INCOME                                                 │
+│     • Interest on pre-funded accounts                           │
+│     • Treasury management of liquidity pools                    │
+│                                                                  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
 | Revenue Stream | Description | Example |
 |----------------|-------------|---------|
 | **FX Spread** | Markup on mid-market rate (10-50 bps) | $2.50 on $1000 transfer |
@@ -182,6 +292,41 @@ Here's how a real USD→CAD transfer works through APEX:
 | **Settlement** | Instant (simulated) | ACH (1-3 days), FedNow (instant) |
 | **Licensing** | None | FinCEN MSB, State MTLs, FINTRAC |
 
+## 📐 Architecture Summary
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                                                                          │
+│                         APEX PAYMENT RAIL                                │
+│                                                                          │
+│  ┌──────────────────────────────────────────────────────────────────┐  │
+│  │                     EXTERNAL (API Layer)                          │  │
+│  │   • REST API for partners                                         │  │
+│  │   • Webhooks for async updates                                    │  │
+│  │   • SDKs (TypeScript, Python, Go)                                │  │
+│  └──────────────────────────────────────────────────────────────────┘  │
+│                                    │                                     │
+│  ┌──────────────────────────────────────────────────────────────────┐  │
+│  │                     ORCHESTRATION LAYER                           │  │
+│  │   • Saga pattern for distributed transactions                     │  │
+│  │   • Idempotency for exactly-once processing                      │  │
+│  │   • Retry logic with exponential backoff                         │  │
+│  └──────────────────────────────────────────────────────────────────┘  │
+│                                    │                                     │
+│  ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐               │
+│  │ Ledger │ │Treasury│ │   FX   │ │Complnc │ │Settlmt │               │
+│  │Service │ │Service │ │Service │ │Service │ │Service │               │
+│  └────────┘ └────────┘ └────────┘ └────────┘ └────────┘               │
+│       │          │          │          │          │                     │
+│  ┌──────────────────────────────────────────────────────────────────┐  │
+│  │                     EXTERNAL INTEGRATIONS                         │  │
+│  │   • Bank APIs (ACH, FedNow, EFT, Interac)                        │  │
+│  │   • FX Providers (Wise, CurrencyCloud)                           │  │
+│  │   • Compliance (OFAC, sanctions lists)                           │  │
+│  └──────────────────────────────────────────────────────────────────┘  │
+│                                                                          │
+└─────────────────────────────────────────────────────────────────────────┘
+```
 
 ## 🏗️ Architecture
 
@@ -692,6 +837,12 @@ curl http://localhost:8094/actuator/health   # Compliance
 - [ ] ML-based fraud detection
 - [ ] Mobile/Web SDKs
 - [ ] Multi-region deployment
+
+## 📝 TL;DR
+
+> **APEX is B2B payment infrastructure** — we're the "plumbing" that fintechs and platforms use to move money cross-border. We're similar to Wise's API business or CurrencyCloud, not a consumer app. The fake banks in the codebase simulate what would be real bank API integrations in production.
+
+**In one sentence:** APEX lets any fintech add USD↔CAD transfers to their app with a single API call.
 
 ## 📜 License
 

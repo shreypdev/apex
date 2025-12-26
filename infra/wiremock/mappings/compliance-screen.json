@@ -1,0 +1,31 @@
+{
+  "id": "compliance-sanctions-screen",
+  "name": "Compliance - Sanctions Screening",
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/screening/sanctions",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$.name"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "searchId": "{{randomValue type='UUID'}}",
+      "name": "{{jsonPath request.body '$.name'}}",
+      "isMatch": false,
+      "matchScore": 0,
+      "matches": [],
+      "listsSearched": ["OFAC", "EU", "UN", "UK"],
+      "searchedAt": "{{now format='yyyy-MM-dd\\'T\\'HH:mm:ss\\'Z\\''}}",
+      "provider": "MOCK"
+    },
+    "transformers": ["response-template"]
+  }
+}
+

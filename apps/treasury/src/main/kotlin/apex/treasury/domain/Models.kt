@@ -33,6 +33,7 @@ data class LiquidityPool(
     @Column(nullable = false, precision = 19, scale = 4)
     var maxBalance: BigDecimal = BigDecimal("10000000"),
     
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     var status: PoolStatus = PoolStatus.ACTIVE,
     
@@ -68,6 +69,7 @@ data class Reservation(
     @Column(nullable = false, precision = 19, scale = 4)
     val amount: BigDecimal,
     
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     var status: ReservationStatus = ReservationStatus.PENDING,
     

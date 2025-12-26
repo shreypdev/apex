@@ -1,0 +1,25 @@
+{
+  "id": "fx-provider-health",
+  "name": "FX Provider Health Check",
+  "request": {
+    "method": "GET",
+    "urlPath": "/health"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "status": "healthy",
+      "providers": {
+        "wise": "healthy",
+        "currencycloud": "healthy"
+      },
+      "timestamp": "{{now format='yyyy-MM-dd\\'T\\'HH:mm:ss\\'Z\\''}}",
+      "version": "1.0.0"
+    },
+    "transformers": ["response-template"]
+  }
+}
+

@@ -1,0 +1,7 @@
+{
+  "error": "rate_unavailable",
+  "message": "Exchange rate is temporarily unavailable. Please try again.",
+  "code": "FX_001",
+  "timestamp": "2025-12-25T00:00:00Z"
+}
+

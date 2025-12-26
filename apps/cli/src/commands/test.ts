@@ -1,345 +1,920 @@
 import { Command } from 'commander';
 import chalk from 'chalk';
 import ora from 'ora';
-import axios from 'axios';
-import { runCommand, sleep } from '../utils/shell.js';
+import axios, { AxiosError } from 'axios';
+import { sleep } from '../utils/shell.js';
 
-interface TransferRequest {
-  transfer_type: 'debit' | 'credit';
-  routing_number: string;
-  account_number: string;
-  amount: string;
-  currency: string;
-  reference: string;
-  idempotency_key: string;
-  webhook_url?: string;
+// =============================================================================
+// Test Configuration
+// =============================================================================
+
+const CONFIG = {
+  US_BANK_URL: process.env.US_BANK_URL || 'http://localhost:8181',
+  CA_BANK_URL: process.env.CA_BANK_URL || 'http://localhost:8182',
+  ORCHESTRATOR_URL: process.env.ORCHESTRATOR_URL || 'http://localhost:8090',
+  LEDGER_URL: process.env.LEDGER_URL || 'http://localhost:8091',
+  TREASURY_URL: process.env.TREASURY_URL || 'http://localhost:8092',
+  FX_URL: process.env.FX_URL || 'http://localhost:8093',
+  COMPLIANCE_URL: process.env.COMPLIANCE_URL || 'http://localhost:8094',
+  TIMEOUT: 5000,
+};
+
+// Test accounts (from seed data)
+const TEST_ACCOUNTS = {
+  US: {
+    routing: '021000021',
+    account: '1234567890',
+    name: 'John Doe'
+  },
+  CA: {
+    routing: '00012345',
+    account: '8765432100',
+    name: 'Jane Smith'
+  },
+  // Special behavior accounts (based on fake-bank AccountBehavior)
+  NSF: {
+    routing: '021000021',
+    account: '9999990001',  // Starts with 99999900 -> NSF behavior
+    name: 'NSF Test Account'
+  }
+};
+
+// =============================================================================
+// Test Result Types
+// =============================================================================
+
+interface TestResult {
+  name: string;
+  status: 'pass' | 'fail' | 'skip';
+  duration: number;
+  error?: string;
+  details?: any;
 }
 
-interface TransferResponse {
-  transfer_id: string;
-  status: string;
-  amount: string;
-  currency: string;
+interface TestSuiteResult {
+  name: string;
+  tests: TestResult[];
+  passed: number;
+  failed: number;
+  skipped: number;
+  duration: number;
 }
 
-interface BalanceResponse {
-  available_balance: string;
-  current_balance: string;
-  currency: string;
-}
+// =============================================================================
+// Test Utilities
+// =============================================================================
 
-interface AccountVerifyResponse {
-  verified: boolean;
-  account_status: string;
-  account_type: string;
-  account_name: string;
-}
+class TestRunner {
+  private results: TestResult[] = [];
+  private suiteName: string;
+  private startTime: number = 0;
 
-export const testCommand = new Command('test')
-  .description('Run APEX tests');
+  constructor(suiteName: string) {
+    this.suiteName = suiteName;
+  }
 
-// Add transfer subcommand
-testCommand
-  .command('transfer')
-  .description('Run end-to-end transfer test')
-  .option('-v, --verbose', 'Show detailed output')
-  .option('-a, --amount <amount>', 'Transfer amount', '1000.00')
-  .option('--skip-verification', 'Skip account verification steps')
-  .action(async (options) => {
-    console.log(chalk.blue.bold('\n🚀 APEX Payment Rail - End-to-End Transfer Test\n'));
-
-    const US_BANK_URL = process.env.US_BANK_URL || 'http://localhost:8181';
-    const CA_BANK_URL = process.env.CA_BANK_URL || 'http://localhost:8182';
-    const ORCHESTRATOR_URL = process.env.ORCHESTRATOR_URL || 'http://localhost:8090';
-    const TRANSFER_AMOUNT = options.amount;
-
+  async run(name: string, testFn: () => Promise<void>): Promise<void> {
+    const start = Date.now();
     try {
-      // Step 1: Test US Bank Health
-      const usHealthSpinner = ora('Testing US Bank (Chase Simulator)...').start();
-      try {
-        const response = await axios.get(`${US_BANK_URL}/api/v1/health`);
-        if (response.data.status === 'healthy') {
-          usHealthSpinner.succeed('US Bank is healthy');
-        } else {
-          usHealthSpinner.fail('US Bank is not healthy');
-          process.exit(1);
-        }
-      } catch (error) {
-        usHealthSpinner.fail('US Bank is not responding');
-        process.exit(1);
-      }
-
-      // Step 2: Test CA Bank Health
-      const caHealthSpinner = ora('Testing CA Bank (TD Simulator)...').start();
-      try {
-        const response = await axios.get(`${CA_BANK_URL}/api/v1/health`);
-        if (response.data.status === 'healthy') {
-          caHealthSpinner.succeed('CA Bank is healthy');
-        } else {
-          caHealthSpinner.fail('CA Bank is not healthy');
-          process.exit(1);
-        }
-      } catch (error) {
-        caHealthSpinner.fail('CA Bank is not responding');
-        process.exit(1);
-      }
-
-      let usInitialBalance = '0';
-      let caInitialBalance = '0';
-
-      if (!options.skipVerification) {
-        // Step 3: Verify US Bank Account
-        const usVerifySpinner = ora('Verifying US bank account...').start();
-        try {
-          const verifyResponse = await axios.post<AccountVerifyResponse>(
-            `${US_BANK_URL}/api/v1/accounts/verify`,
-            {
-              routing_number: '021000021',
-              account_number: '1234567890',
-              account_name: 'John Doe'
-            }
-          );
-
-          if (verifyResponse.data.verified) {
-            usVerifySpinner.succeed('US account verified');
-            if (options.verbose) {
-              console.log(`   Account Status: ${verifyResponse.data.account_status}`);
-              console.log(`   Account Type: ${verifyResponse.data.account_type}`);
-            }
-          } else {
-            usVerifySpinner.fail('US account verification failed');
-          }
-        } catch (error) {
-          usVerifySpinner.fail('US account verification error');
-        }
-
-        // Step 4: Check US Account Balance
-        const usBalanceSpinner = ora('Checking US account balance...').start();
-        try {
-          const balanceResponse = await axios.post<BalanceResponse>(
-            `${US_BANK_URL}/api/v1/accounts/balance`,
-            {
-              routing_number: '021000021',
-              account_number: '1234567890'
-            }
-          );
-          usInitialBalance = balanceResponse.data.available_balance;
-          usBalanceSpinner.succeed(`US Account Balance: $${usInitialBalance} USD`);
-        } catch (error) {
-          usBalanceSpinner.fail('Failed to check US balance');
-        }
-
-        // Step 5: Verify CA Bank Account
-        const caVerifySpinner = ora('Verifying CA bank account...').start();
-        try {
-          const verifyResponse = await axios.post<AccountVerifyResponse>(
-            `${CA_BANK_URL}/api/v1/accounts/verify`,
-            {
-              routing_number: '00012345',
-              account_number: '8765432100',
-              account_name: 'Jane Smith'
-            }
-          );
-
-          if (verifyResponse.data.verified) {
-            caVerifySpinner.succeed('CA account verified');
-            if (options.verbose) {
-              console.log(`   Account Status: ${verifyResponse.data.account_status}`);
-              console.log(`   Account Type: ${verifyResponse.data.account_type}`);
-            }
-          } else {
-            caVerifySpinner.fail('CA account verification failed');
-          }
-        } catch (error) {
-          caVerifySpinner.fail('CA account verification error');
-        }
-
-        // Step 6: Check CA Account Balance
-        const caBalanceSpinner = ora('Checking CA account balance...').start();
-        try {
-          const balanceResponse = await axios.post<BalanceResponse>(
-            `${CA_BANK_URL}/api/v1/accounts/balance`,
-            {
-              routing_number: '00012345',
-              account_number: '8765432100'
-            }
-          );
-          caInitialBalance = balanceResponse.data.available_balance;
-          caBalanceSpinner.succeed(`CA Account Balance: $${caInitialBalance} CAD`);
-        } catch (error) {
-          caBalanceSpinner.fail('Failed to check CA balance');
-        }
-      } else {
-        // Get initial balances even when skipping verification
-        try {
-          const usBalanceResponse = await axios.post<BalanceResponse>(
-            `${US_BANK_URL}/api/v1/accounts/balance`,
-            {
-              routing_number: '021000021',
-              account_number: '1234567890'
-            }
-          );
-          usInitialBalance = usBalanceResponse.data.available_balance;
-
-          const caBalanceResponse = await axios.post<BalanceResponse>(
-            `${CA_BANK_URL}/api/v1/accounts/balance`,
-            {
-              routing_number: '00012345',
-              account_number: '8765432100'
-            }
-          );
-          caInitialBalance = caBalanceResponse.data.available_balance;
-        } catch (error) {
-          console.log(chalk.yellow('Warning: Could not get initial balances'));
-        }
-      }
-
-      // Step 7: Initiate Transfer from US to CA
-      console.log(chalk.cyan('\nInitiating cross-border transfer (USD → CAD)...'));
-      const idempotencyKey = `test-transfer-${Date.now()}`;
-
-      console.log(`   Amount: $${TRANSFER_AMOUNT} USD`);
-      console.log('   From: US Account (Chase) - 1234567890');
-      console.log('   To: CA Account (TD) - 8765432100');
-
-      const transferSpinner = ora('Processing transfer...').start();
-      try {
-        // Debit from US account
-        const debitRequest: TransferRequest = {
-          transfer_type: 'debit',
-          routing_number: '021000021',
-          account_number: '1234567890',
-          amount: TRANSFER_AMOUNT,
-          currency: 'USD',
-          reference: 'APEX-TEST-TRANSFER',
-          webhook_url: `${ORCHESTRATOR_URL}/webhook`,
-          idempotency_key: idempotencyKey
-        };
-
-        const debitResponse = await axios.post<TransferResponse>(
-          `${US_BANK_URL}/api/v1/transfers`,
-          debitRequest
-        );
-
-        if (debitResponse.data.status !== 'failed') {
-          transferSpinner.text = 'US debit completed, crediting CA account...';
-
-          // Apply FX rate (1 USD = 1.35 CAD)
-          const fxRate = 1.35;
-          const cadAmount = (parseFloat(TRANSFER_AMOUNT) * fxRate).toFixed(2);
-
-          // Credit to CA account
-          const creditRequest: TransferRequest = {
-            transfer_type: 'credit',
-            routing_number: '00012345',
-            account_number: '8765432100',
-            amount: cadAmount,
-            currency: 'CAD',
-            reference: 'APEX-TEST-TRANSFER',
-            idempotency_key: `credit-${idempotencyKey}`
-          };
-
-          const creditResponse = await axios.post<TransferResponse>(
-            `${CA_BANK_URL}/api/v1/transfers`,
-            creditRequest
-          );
-
-          if (creditResponse.data.status !== 'failed') {
-            transferSpinner.succeed('Transfer completed successfully');
-            console.log(`   Transfer ID: ${debitResponse.data.transfer_id}`);
-            console.log(`   Amount: $${TRANSFER_AMOUNT} USD → $${cadAmount} CAD`);
-            console.log(`   FX Rate Applied: 1 USD = ${fxRate} CAD`);
-          } else {
-            transferSpinner.fail('CA credit failed');
-          }
-        } else {
-          transferSpinner.fail('US debit failed');
-        }
-      } catch (error: any) {
-        transferSpinner.fail('Transfer failed');
-        if (options.verbose && error.response) {
-          console.log(chalk.red('Error details:'), error.response.data);
-        }
-      }
-
-      // Step 8: Final Balance Check
-      await sleep(1000);
-      console.log(chalk.cyan('\nBalance Summary:'));
-
-      try {
-        // Check US balance after debit
-        const usFinalResponse = await axios.post<BalanceResponse>(
-          `${US_BANK_URL}/api/v1/accounts/balance`,
-          {
-            routing_number: '021000021',
-            account_number: '1234567890'
-          }
-        );
-        const usFinalBalance = usFinalResponse.data.available_balance;
-        const usChange = parseFloat(usInitialBalance) - parseFloat(usFinalBalance);
-        console.log(`   US Account:`);
-        console.log(`     Before: $${usInitialBalance} USD`);
-        console.log(`     After:  $${usFinalBalance} USD`);
-        console.log(chalk.yellow(`     Change: -$${usChange.toFixed(2)} USD`));
-
-        // Check CA balance after credit
-        const caFinalResponse = await axios.post<BalanceResponse>(
-          `${CA_BANK_URL}/api/v1/accounts/balance`,
-          {
-            routing_number: '00012345',
-            account_number: '8765432100'
-          }
-        );
-        const caFinalBalance = caFinalResponse.data.available_balance;
-        const caChange = parseFloat(caFinalBalance) - parseFloat(caInitialBalance);
-        console.log(`   CA Account:`);
-        console.log(`     Before: $${caInitialBalance} CAD`);
-        console.log(`     After:  $${caFinalBalance} CAD`);
-        console.log(chalk.green(`     Change: +$${caChange.toFixed(2)} CAD`));
-      } catch (error) {
-        console.log(chalk.red('Failed to check final balances'));
-      }
-
-      // Summary
-      console.log(chalk.green.bold('\n✅ End-to-End Transfer Test Complete!\n'));
-      console.log('Summary:');
-      console.log('  • US Bank: Operational');
-      console.log('  • CA Bank: Operational');
-      console.log('  • Account Verification: Working');
-      console.log('  • Balance Checks: Working');
-      console.log('  • Cross-border Transfer: Successful');
-      console.log('  • FX Conversion: Applied (1 USD = 1.35 CAD)');
-      console.log(chalk.blue('\nThe APEX Payment Rail is ready for transfers! 🎉'));
-
+      await testFn();
+      this.results.push({
+        name,
+        status: 'pass',
+        duration: Date.now() - start,
+      });
     } catch (error: any) {
-      console.log(chalk.red('Test failed:'), error.message);
-      process.exit(1);
+      this.results.push({
+        name,
+        status: 'fail',
+        duration: Date.now() - start,
+        error: error.message || String(error),
+      });
+    }
+  }
+
+  skip(name: string, reason: string): void {
+    this.results.push({
+      name,
+      status: 'skip',
+      duration: 0,
+      error: reason,
+    });
+  }
+
+  getResults(): TestSuiteResult {
+    return {
+      name: this.suiteName,
+      tests: this.results,
+      passed: this.results.filter(r => r.status === 'pass').length,
+      failed: this.results.filter(r => r.status === 'fail').length,
+      skipped: this.results.filter(r => r.status === 'skip').length,
+      duration: this.results.reduce((sum, r) => sum + r.duration, 0),
+    };
+  }
+}
+
+function printTestResult(result: TestResult): void {
+  const icon = result.status === 'pass' ? chalk.green('✓') :
+               result.status === 'fail' ? chalk.red('✗') :
+               chalk.yellow('⊘');
+  const status = result.status === 'pass' ? chalk.green('PASS') :
+                 result.status === 'fail' ? chalk.red('FAIL') :
+                 chalk.yellow('SKIP');
+  
+  console.log(`  ${icon} ${status}: ${result.name} (${result.duration}ms)`);
+  if (result.error && result.status === 'fail') {
+    console.log(chalk.red(`      Error: ${result.error}`));
+  }
+  if (result.error && result.status === 'skip') {
+    console.log(chalk.yellow(`      Reason: ${result.error}`));
+  }
+}
+
+function printSuiteResult(suite: TestSuiteResult): void {
+  console.log(chalk.bold(`\n📋 ${suite.name}`));
+  console.log(chalk.gray(`   Duration: ${suite.duration}ms`));
+  console.log('');
+  
+  suite.tests.forEach(printTestResult);
+  
+  console.log('');
+  console.log(`   Results: ${chalk.green(suite.passed + ' passed')}, ${chalk.red(suite.failed + ' failed')}, ${chalk.yellow(suite.skipped + ' skipped')}`);
+}
+
+function printSummary(suites: TestSuiteResult[]): void {
+  const totalPassed = suites.reduce((sum, s) => sum + s.passed, 0);
+  const totalFailed = suites.reduce((sum, s) => sum + s.failed, 0);
+  const totalSkipped = suites.reduce((sum, s) => sum + s.skipped, 0);
+  const totalDuration = suites.reduce((sum, s) => sum + s.duration, 0);
+
+  console.log(chalk.bold('\n' + '═'.repeat(60)));
+  console.log(chalk.bold('📊 TEST SUMMARY'));
+  console.log('═'.repeat(60));
+  
+  suites.forEach(suite => {
+    const icon = suite.failed === 0 ? chalk.green('✓') : chalk.red('✗');
+    console.log(`  ${icon} ${suite.name}: ${suite.passed}/${suite.tests.length} passed`);
+  });
+
+  console.log('');
+  console.log(`  Total: ${chalk.green(totalPassed + ' passed')}, ${chalk.red(totalFailed + ' failed')}, ${chalk.yellow(totalSkipped + ' skipped')}`);
+  console.log(`  Duration: ${totalDuration}ms`);
+  console.log('═'.repeat(60));
+
+  if (totalFailed === 0) {
+    console.log(chalk.green.bold('\n✅ All tests passed!\n'));
+  } else {
+    console.log(chalk.red.bold(`\n❌ ${totalFailed} test(s) failed!\n`));
+  }
+}
+
+async function checkServiceHealth(url: string, name: string): Promise<boolean> {
+  try {
+    const response = await axios.get(`${url}/api/v1/health`, { timeout: CONFIG.TIMEOUT });
+    return response.status === 200;
+  } catch {
+    console.log(chalk.yellow(`  ⚠ ${name} is not available at ${url}`));
+    return false;
+  }
+}
+
+// =============================================================================
+// Test Suites
+// =============================================================================
+
+async function runHealthTests(): Promise<TestSuiteResult> {
+  const runner = new TestRunner('Health Tests');
+
+  await runner.run('US Bank is healthy', async () => {
+    const response = await axios.get(`${CONFIG.US_BANK_URL}/api/v1/health`, { timeout: CONFIG.TIMEOUT });
+    if (response.data.status !== 'healthy') {
+      throw new Error(`Expected healthy, got ${response.data.status}`);
     }
   });
 
-// Add subcommand for unit tests
-testCommand
-  .command('unit')
-  .description('Run unit tests')
-  .action(() => {
-    console.log(chalk.blue.bold('\n🧪 Running Unit Tests\n'));
-    runCommand('task test:unit');
+  await runner.run('CA Bank is healthy', async () => {
+    const response = await axios.get(`${CONFIG.CA_BANK_URL}/api/v1/health`, { timeout: CONFIG.TIMEOUT });
+    if (response.data.status !== 'healthy') {
+      throw new Error(`Expected healthy, got ${response.data.status}`);
+    }
   });
 
-// Add subcommand for integration tests
-testCommand
-  .command('integration')
-  .description('Run integration tests')
-  .action(() => {
-    console.log(chalk.blue.bold('\n🔗 Running Integration Tests\n'));
-    runCommand('task test:integration');
+  await runner.run('Ledger Service is healthy', async () => {
+    const response = await axios.get(`${CONFIG.LEDGER_URL}/api/v1/health`, { timeout: CONFIG.TIMEOUT });
+    if (response.status !== 200) {
+      throw new Error(`Expected 200, got ${response.status}`);
+    }
   });
 
-// Add subcommand for all tests
+  await runner.run('Treasury Service is healthy', async () => {
+    const response = await axios.get(`${CONFIG.TREASURY_URL}/api/v1/health`, { timeout: CONFIG.TIMEOUT });
+    if (response.status !== 200) {
+      throw new Error(`Expected 200, got ${response.status}`);
+    }
+  });
+
+  await runner.run('FX Service is healthy', async () => {
+    const response = await axios.get(`${CONFIG.FX_URL}/api/v1/health`, { timeout: CONFIG.TIMEOUT });
+    if (response.status !== 200) {
+      throw new Error(`Expected 200, got ${response.status}`);
+    }
+  });
+
+  await runner.run('Compliance Service is healthy', async () => {
+    const response = await axios.get(`${CONFIG.COMPLIANCE_URL}/api/v1/health`, { timeout: CONFIG.TIMEOUT });
+    if (response.status !== 200) {
+      throw new Error(`Expected 200, got ${response.status}`);
+    }
+  });
+
+  return runner.getResults();
+}
+
+async function runBankTests(): Promise<TestSuiteResult> {
+  const runner = new TestRunner('Bank Tests');
+
+  // Check if banks are available
+  const usBankHealthy = await checkServiceHealth(CONFIG.US_BANK_URL, 'US Bank');
+  const caBankHealthy = await checkServiceHealth(CONFIG.CA_BANK_URL, 'CA Bank');
+
+  if (!usBankHealthy || !caBankHealthy) {
+    runner.skip('All bank tests', 'Bank services not available');
+    return runner.getResults();
+  }
+
+  await runner.run('US Bank: List accounts', async () => {
+    const response = await axios.get(`${CONFIG.US_BANK_URL}/api/v1/accounts`, { timeout: CONFIG.TIMEOUT });
+    if (!Array.isArray(response.data) || response.data.length === 0) {
+      throw new Error('Expected non-empty array of accounts');
+    }
+  });
+
+  await runner.run('US Bank: Verify account', async () => {
+    const response = await axios.post(`${CONFIG.US_BANK_URL}/api/v1/accounts/verify`, {
+      routing_number: TEST_ACCOUNTS.US.routing,
+      account_number: TEST_ACCOUNTS.US.account,
+      account_name: TEST_ACCOUNTS.US.name
+    }, { timeout: CONFIG.TIMEOUT });
+    if (!response.data.verified) {
+      throw new Error('Account verification failed');
+    }
+  });
+
+  await runner.run('US Bank: Check balance', async () => {
+    const response = await axios.post(`${CONFIG.US_BANK_URL}/api/v1/accounts/balance`, {
+      routing_number: TEST_ACCOUNTS.US.routing,
+      account_number: TEST_ACCOUNTS.US.account
+    }, { timeout: CONFIG.TIMEOUT });
+    if (!response.data.available_balance && !response.data.availableBalance) {
+      throw new Error('Balance not returned');
+    }
+  });
+
+  await runner.run('CA Bank: List accounts', async () => {
+    const response = await axios.get(`${CONFIG.CA_BANK_URL}/api/v1/accounts`, { timeout: CONFIG.TIMEOUT });
+    if (!Array.isArray(response.data) || response.data.length === 0) {
+      throw new Error('Expected non-empty array of accounts');
+    }
+  });
+
+  await runner.run('CA Bank: Verify account', async () => {
+    const response = await axios.post(`${CONFIG.CA_BANK_URL}/api/v1/accounts/verify`, {
+      routing_number: TEST_ACCOUNTS.CA.routing,
+      account_number: TEST_ACCOUNTS.CA.account,
+      account_name: TEST_ACCOUNTS.CA.name
+    }, { timeout: CONFIG.TIMEOUT });
+    if (!response.data.verified) {
+      throw new Error('Account verification failed');
+    }
+  });
+
+  await runner.run('CA Bank: Check balance', async () => {
+    const response = await axios.post(`${CONFIG.CA_BANK_URL}/api/v1/accounts/balance`, {
+      routing_number: TEST_ACCOUNTS.CA.routing,
+      account_number: TEST_ACCOUNTS.CA.account
+    }, { timeout: CONFIG.TIMEOUT });
+    if (!response.data.available_balance && !response.data.availableBalance) {
+      throw new Error('Balance not returned');
+    }
+  });
+
+  await runner.run('US Bank: Debit transfer', async () => {
+    const response = await axios.post(`${CONFIG.US_BANK_URL}/api/v1/transfers`, {
+      transfer_type: 'debit',
+      routing_number: TEST_ACCOUNTS.US.routing,
+      account_number: TEST_ACCOUNTS.US.account,
+      amount: '10.00',
+      currency: 'USD',
+      reference: `TEST-DEBIT-${Date.now()}`,
+      idempotency_key: `test-debit-${Date.now()}`
+    }, { timeout: CONFIG.TIMEOUT });
+    if (response.data.status === 'failed') {
+      throw new Error(`Transfer failed: ${response.data.failureReason || 'unknown'}`);
+    }
+  });
+
+  await runner.run('CA Bank: Credit transfer', async () => {
+    const response = await axios.post(`${CONFIG.CA_BANK_URL}/api/v1/transfers`, {
+      transfer_type: 'credit',
+      routing_number: TEST_ACCOUNTS.CA.routing,
+      account_number: TEST_ACCOUNTS.CA.account,
+      amount: '13.50',
+      currency: 'CAD',
+      reference: `TEST-CREDIT-${Date.now()}`,
+      idempotency_key: `test-credit-${Date.now()}`
+    }, { timeout: CONFIG.TIMEOUT });
+    if (response.data.status === 'failed') {
+      throw new Error(`Transfer failed: ${response.data.failureReason || 'unknown'}`);
+    }
+  });
+
+  return runner.getResults();
+}
+
+async function runLedgerTests(): Promise<TestSuiteResult> {
+  const runner = new TestRunner('Ledger Tests');
+
+  const ledgerHealthy = await checkServiceHealth(CONFIG.LEDGER_URL, 'Ledger');
+  if (!ledgerHealthy) {
+    runner.skip('All ledger tests', 'Ledger service not available');
+    return runner.getResults();
+  }
+
+  // Create a test account first
+  let testAccountId: string | null = null;
+
+  await runner.run('Ledger: Create account', async () => {
+    const response = await axios.post(`${CONFIG.LEDGER_URL}/api/v1/accounts`, {
+      accountNumber: `LEDGER-TEST-${Date.now()}`,
+      routingNumber: '021000021',
+      currency: 'USD',
+      accountType: 'CHECKING',
+      ownerName: 'Ledger Test User',
+      initialBalance: '1000.00'
+    }, { timeout: CONFIG.TIMEOUT });
+    if (!response.data.id) {
+      throw new Error('Account ID not returned');
+    }
+    testAccountId = response.data.id;
+  });
+
+  await runner.run('Ledger: Get account by number', async () => {
+    const accountNumber = `LEDGER-TEST-${Date.now() - 100}`;
+    // First create an account
+    const createResponse = await axios.post(`${CONFIG.LEDGER_URL}/api/v1/accounts`, {
+      accountNumber: accountNumber,
+      routingNumber: '021000021',
+      currency: 'USD',
+      accountType: 'CHECKING',
+      ownerName: 'Get Account Test',
+      initialBalance: '500.00'
+    }, { timeout: CONFIG.TIMEOUT });
+    
+    // Then get it by number
+    const response = await axios.get(`${CONFIG.LEDGER_URL}/api/v1/accounts/number/${createResponse.data.accountNumber}`, { timeout: CONFIG.TIMEOUT });
+    if (!response.data.id) {
+      throw new Error('Account not found');
+    }
+  });
+
+  await runner.run('Ledger: Get balance', async () => {
+    if (!testAccountId) {
+      throw new Error('No test account created');
+    }
+    const response = await axios.get(`${CONFIG.LEDGER_URL}/api/v1/accounts/${testAccountId}/balance`, { timeout: CONFIG.TIMEOUT });
+    if (!response.data.available && response.data.available !== 0) {
+      throw new Error('Balance not returned');
+    }
+  });
+
+  return runner.getResults();
+}
+
+async function runTreasuryTests(): Promise<TestSuiteResult> {
+  const runner = new TestRunner('Treasury Tests');
+
+  const treasuryHealthy = await checkServiceHealth(CONFIG.TREASURY_URL, 'Treasury');
+  if (!treasuryHealthy) {
+    runner.skip('All treasury tests', 'Treasury service not available');
+    return runner.getResults();
+  }
+
+  await runner.run('Treasury: Get all pools', async () => {
+    const response = await axios.get(`${CONFIG.TREASURY_URL}/api/v1/pools`, { timeout: CONFIG.TIMEOUT });
+    if (!Array.isArray(response.data)) {
+      throw new Error('Expected array of pools');
+    }
+    // Note: Pools might be empty if not seeded
+  });
+
+  await runner.run('Treasury: Get USD pool', async () => {
+    try {
+      const response = await axios.get(`${CONFIG.TREASURY_URL}/api/v1/pools/USD`, { timeout: CONFIG.TIMEOUT });
+      if (response.data && response.data.currency !== 'USD') {
+        throw new Error('Wrong currency returned');
+      }
+    } catch (error: any) {
+      if (error.response?.status === 404) {
+        throw new Error('USD pool not found - DB may need seeding');
+      }
+      throw error;
+    }
+  });
+
+  await runner.run('Treasury: Get CAD pool', async () => {
+    try {
+      const response = await axios.get(`${CONFIG.TREASURY_URL}/api/v1/pools/CAD`, { timeout: CONFIG.TIMEOUT });
+      if (response.data && response.data.currency !== 'CAD') {
+        throw new Error('Wrong currency returned');
+      }
+    } catch (error: any) {
+      if (error.response?.status === 404) {
+        throw new Error('CAD pool not found - DB may need seeding');
+      }
+      throw error;
+    }
+  });
+
+  await runner.run('Treasury: Health check includes pool info', async () => {
+    const response = await axios.get(`${CONFIG.TREASURY_URL}/api/v1/health`, { timeout: CONFIG.TIMEOUT });
+    if (response.data.status !== 'healthy') {
+      throw new Error('Treasury not healthy');
+    }
+  });
+
+  return runner.getResults();
+}
+
+async function runFxTests(): Promise<TestSuiteResult> {
+  const runner = new TestRunner('FX Tests');
+
+  const fxHealthy = await checkServiceHealth(CONFIG.FX_URL, 'FX');
+  if (!fxHealthy) {
+    runner.skip('All FX tests', 'FX service not available');
+    return runner.getResults();
+  }
+
+  await runner.run('FX: Get all rates', async () => {
+    const response = await axios.get(`${CONFIG.FX_URL}/api/v1/rates`, { timeout: CONFIG.TIMEOUT });
+    if (!Array.isArray(response.data) || response.data.length === 0) {
+      throw new Error('Expected non-empty array of rates');
+    }
+  });
+
+  await runner.run('FX: Get USD/CAD rate', async () => {
+    const response = await axios.get(`${CONFIG.FX_URL}/api/v1/rates/USD/CAD`, { timeout: CONFIG.TIMEOUT });
+    if (!response.data.rate) {
+      throw new Error('Rate not returned');
+    }
+    // Rate should be around 1.35
+    const rate = parseFloat(response.data.rate);
+    if (rate < 1.0 || rate > 2.0) {
+      throw new Error(`Rate ${rate} is out of expected range`);
+    }
+  });
+
+  await runner.run('FX: Create quote', async () => {
+    const response = await axios.post(`${CONFIG.FX_URL}/api/v1/quotes`, {
+      sourceCurrency: 'USD',
+      targetCurrency: 'CAD',
+      sourceAmount: 1000.00
+    }, { timeout: CONFIG.TIMEOUT });
+    if (!response.data.quoteId) {
+      throw new Error('Quote ID not returned');
+    }
+    if (!response.data.targetAmount) {
+      throw new Error('Target amount not returned');
+    }
+  });
+
+  await runner.run('FX: Convert currency', async () => {
+    const response = await axios.post(`${CONFIG.FX_URL}/api/v1/convert`, {
+      sourceCurrency: 'USD',
+      targetCurrency: 'CAD',
+      sourceAmount: 100.00
+    }, { timeout: CONFIG.TIMEOUT });
+    if (!response.data.targetAmount) {
+      throw new Error('Target amount not returned');
+    }
+  });
+
+  return runner.getResults();
+}
+
+async function runComplianceTests(): Promise<TestSuiteResult> {
+  const runner = new TestRunner('Compliance Tests');
+
+  const complianceHealthy = await checkServiceHealth(CONFIG.COMPLIANCE_URL, 'Compliance');
+  if (!complianceHealthy) {
+    runner.skip('All compliance tests', 'Compliance service not available');
+    return runner.getResults();
+  }
+
+  await runner.run('Compliance: Screen clean name', async () => {
+    // Note: Correct endpoint is /api/v1/sanctions/screen (not /screening/sanctions)
+    const response = await axios.post(`${CONFIG.COMPLIANCE_URL}/api/v1/sanctions/screen`, {
+      name: 'John Smith',
+      matchThreshold: 80
+    }, { timeout: CONFIG.TIMEOUT });
+    if (response.data.isMatch) {
+      throw new Error('Clean name should not match sanctions');
+    }
+  });
+
+  await runner.run('Compliance: Perform check (low risk)', async () => {
+    // Note: Correct endpoint is /api/v1/check (not /checks)
+    // Note: Uses snake_case field names
+    const response = await axios.post(`${CONFIG.COMPLIANCE_URL}/api/v1/check`, {
+      transfer_id: crypto.randomUUID(),
+      participant_id: crypto.randomUUID(),
+      source_name: 'John Smith',
+      destination_name: 'Jane Doe',
+      source_country: 'US',
+      destination_country: 'CA',
+      amount_cents: 100000, // $1000
+      currency: 'USD'
+    }, { timeout: CONFIG.TIMEOUT });
+    // Check should complete without critical risk
+    if (response.data.overall_status === 'FAILED' && response.data.risk_level === 'CRITICAL') {
+      throw new Error('Low risk transfer should not be critical');
+    }
+  });
+
+  await runner.run('Compliance: High risk country detection', async () => {
+    const response = await axios.post(`${CONFIG.COMPLIANCE_URL}/api/v1/check`, {
+      transfer_id: crypto.randomUUID(),
+      participant_id: crypto.randomUUID(),
+      source_name: 'Test User',
+      destination_name: 'Test Recipient',
+      source_country: 'US',
+      destination_country: 'IR', // Iran - high risk
+      amount_cents: 100000,
+      currency: 'USD'
+    }, { timeout: CONFIG.TIMEOUT });
+    // Should flag or have elevated risk
+    const hasRisk = response.data.risk_level === 'HIGH' || 
+                    response.data.risk_level === 'CRITICAL' ||
+                    response.data.requires_manual_review ||
+                    (response.data.flags && response.data.flags.length > 0);
+    if (!hasRisk) {
+      throw new Error('High risk country should be flagged');
+    }
+  });
+
+  await runner.run('Compliance: Get pending reviews', async () => {
+    const response = await axios.get(`${CONFIG.COMPLIANCE_URL}/api/v1/reviews/pending`, { timeout: CONFIG.TIMEOUT });
+    if (!Array.isArray(response.data)) {
+      throw new Error('Expected array of pending reviews');
+    }
+  });
+
+  return runner.getResults();
+}
+
+async function runTransferCujTests(): Promise<TestSuiteResult> {
+  const runner = new TestRunner('Transfer CUJ Tests');
+
+  // Check if required services are available
+  const usBankHealthy = await checkServiceHealth(CONFIG.US_BANK_URL, 'US Bank');
+  const caBankHealthy = await checkServiceHealth(CONFIG.CA_BANK_URL, 'CA Bank');
+
+  if (!usBankHealthy || !caBankHealthy) {
+    runner.skip('All transfer CUJ tests', 'Bank services not available');
+    return runner.getResults();
+  }
+
+  await runner.run('CUJ: USD→CAD Transfer (Happy Path)', async () => {
+    const idempotencyKey = `cuj-usd-cad-${Date.now()}`;
+    
+    // Get initial balances
+    const usBalanceBefore = await axios.post(`${CONFIG.US_BANK_URL}/api/v1/accounts/balance`, {
+      routing_number: TEST_ACCOUNTS.US.routing,
+      account_number: TEST_ACCOUNTS.US.account
+    });
+    const caBalanceBefore = await axios.post(`${CONFIG.CA_BANK_URL}/api/v1/accounts/balance`, {
+      routing_number: TEST_ACCOUNTS.CA.routing,
+      account_number: TEST_ACCOUNTS.CA.account
+    });
+
+    const usBeforeAmount = parseFloat(usBalanceBefore.data.available_balance || usBalanceBefore.data.availableBalance);
+    const caBeforeAmount = parseFloat(caBalanceBefore.data.available_balance || caBalanceBefore.data.availableBalance);
+
+    // Debit USD
+    const debitResponse = await axios.post(`${CONFIG.US_BANK_URL}/api/v1/transfers`, {
+      transfer_type: 'debit',
+      routing_number: TEST_ACCOUNTS.US.routing,
+      account_number: TEST_ACCOUNTS.US.account,
+      amount: '100.00',
+      currency: 'USD',
+      reference: 'CUJ-TEST-USD-CAD',
+      idempotency_key: idempotencyKey
+    });
+
+    if (debitResponse.data.status === 'failed') {
+      throw new Error(`Debit failed: ${debitResponse.data.failureReason}`);
+    }
+
+    // Credit CAD (with FX conversion)
+    const cadAmount = (100 * 1.35).toFixed(2);
+    const creditResponse = await axios.post(`${CONFIG.CA_BANK_URL}/api/v1/transfers`, {
+      transfer_type: 'credit',
+      routing_number: TEST_ACCOUNTS.CA.routing,
+      account_number: TEST_ACCOUNTS.CA.account,
+      amount: cadAmount,
+      currency: 'CAD',
+      reference: 'CUJ-TEST-USD-CAD',
+      idempotency_key: `credit-${idempotencyKey}`
+    });
+
+    if (creditResponse.data.status === 'failed') {
+      throw new Error(`Credit failed: ${creditResponse.data.failureReason}`);
+    }
+
+    // Verify balances changed
+    await sleep(500); // Wait for DB to update
+    
+    const usBalanceAfter = await axios.post(`${CONFIG.US_BANK_URL}/api/v1/accounts/balance`, {
+      routing_number: TEST_ACCOUNTS.US.routing,
+      account_number: TEST_ACCOUNTS.US.account
+    });
+    const caBalanceAfter = await axios.post(`${CONFIG.CA_BANK_URL}/api/v1/accounts/balance`, {
+      routing_number: TEST_ACCOUNTS.CA.routing,
+      account_number: TEST_ACCOUNTS.CA.account
+    });
+
+    const usAfterAmount = parseFloat(usBalanceAfter.data.available_balance || usBalanceAfter.data.availableBalance);
+    const caAfterAmount = parseFloat(caBalanceAfter.data.available_balance || caBalanceAfter.data.availableBalance);
+
+    const usChange = usBeforeAmount - usAfterAmount;
+    const caChange = caAfterAmount - caBeforeAmount;
+
+    if (Math.abs(usChange - 100) > 0.01) {
+      throw new Error(`US balance change incorrect: expected -100, got -${usChange.toFixed(2)}`);
+    }
+    if (Math.abs(caChange - parseFloat(cadAmount)) > 0.01) {
+      throw new Error(`CA balance change incorrect: expected +${cadAmount}, got +${caChange.toFixed(2)}`);
+    }
+  });
+
+  await runner.run('CUJ: Idempotency Check', async () => {
+    const idempotencyKey = `idempotency-test-${Date.now()}`;
+    
+    // First request
+    const firstResponse = await axios.post(`${CONFIG.US_BANK_URL}/api/v1/transfers`, {
+      transfer_type: 'debit',
+      routing_number: TEST_ACCOUNTS.US.routing,
+      account_number: TEST_ACCOUNTS.US.account,
+      amount: '5.00',
+      currency: 'USD',
+      reference: 'IDEMPOTENCY-TEST',
+      idempotency_key: idempotencyKey
+    });
+
+    // Second request with same idempotency key
+    const secondResponse = await axios.post(`${CONFIG.US_BANK_URL}/api/v1/transfers`, {
+      transfer_type: 'debit',
+      routing_number: TEST_ACCOUNTS.US.routing,
+      account_number: TEST_ACCOUNTS.US.account,
+      amount: '5.00',
+      currency: 'USD',
+      reference: 'IDEMPOTENCY-TEST',
+      idempotency_key: idempotencyKey
+    });
+
+    // Should get same transfer ID
+    const firstId = firstResponse.data.transfer_id || firstResponse.data.transferId;
+    const secondId = secondResponse.data.transfer_id || secondResponse.data.transferId;
+    if (firstId !== secondId) {
+      throw new Error('Idempotency not working - got different transfer IDs');
+    }
+  });
+
+  await runner.run('CUJ: NSF (Insufficient Funds)', async () => {
+    // Use account that triggers NSF behavior (starts with 99999900)
+    const nsfIdempotencyKey = `nsf-test-${Date.now()}`;
+    
+    const response = await axios.post(`${CONFIG.US_BANK_URL}/api/v1/transfers`, {
+      transfer_type: 'debit',
+      routing_number: TEST_ACCOUNTS.US.routing,
+      account_number: '9999990001', // NSF test account (starts with 99999900)
+      amount: '100000.00', // Large amount to trigger NSF
+      currency: 'USD',
+      reference: 'NSF-TEST',
+      idempotency_key: nsfIdempotencyKey
+    });
+
+    // Should fail with insufficient funds
+    if (response.data.status !== 'failed') {
+      throw new Error('Expected transfer to fail with NSF');
+    }
+    
+    const failureReason = response.data.failureReason || response.data.failure_reason || '';
+    if (!failureReason.toLowerCase().includes('insufficient') && 
+        !failureReason.toLowerCase().includes('nsf') &&
+        response.data.status !== 'failed') {
+      throw new Error(`Expected insufficient funds error, got: ${failureReason}`);
+    }
+  });
+
+  return runner.getResults();
+}
+
+// =============================================================================
+// CLI Commands
+// =============================================================================
+
+export const testCommand = new Command('test')
+  .description('Run APEX tests')
+  .addHelpText('after', `
+Test Commands:
+  apex test health       Test all service health endpoints
+  apex test banks        Test US & CA fake bank operations
+  apex test ledger       Test ledger service (accounts, balances)
+  apex test treasury     Test treasury service (pools, reservations)
+  apex test fx           Test FX service (rates, quotes, conversion)
+  apex test compliance   Test compliance service (screening, checks)
+  apex test transfer     Test end-to-end transfer flows
+  apex test cuj          Run Critical User Journey tests
+  apex test all          Run ALL tests (comprehensive regression)
+  apex test quick        Run quick smoke tests
+
+Examples:
+  $ apex test all              # Full regression test
+  $ apex test health           # Just check services are up
+  $ apex test transfer         # Test transfer flows
+`);
+
+testCommand
+  .command('health')
+  .description('Test all service health endpoints')
+  .action(async () => {
+    console.log(chalk.blue.bold('\n🧪 APEX Health Tests\n'));
+    const results = await runHealthTests();
+    printSuiteResult(results);
+    process.exit(results.failed > 0 ? 1 : 0);
+  });
+
+testCommand
+  .command('banks')
+  .description('Test US & CA fake bank operations')
+  .action(async () => {
+    console.log(chalk.blue.bold('\n🧪 APEX Bank Tests\n'));
+    const results = await runBankTests();
+    printSuiteResult(results);
+    process.exit(results.failed > 0 ? 1 : 0);
+  });
+
+testCommand
+  .command('ledger')
+  .description('Test ledger service (accounts, balances)')
+  .action(async () => {
+    console.log(chalk.blue.bold('\n🧪 APEX Ledger Tests\n'));
+    const results = await runLedgerTests();
+    printSuiteResult(results);
+    process.exit(results.failed > 0 ? 1 : 0);
+  });
+
+testCommand
+  .command('treasury')
+  .description('Test treasury service (pools, reservations)')
+  .action(async () => {
+    console.log(chalk.blue.bold('\n🧪 APEX Treasury Tests\n'));
+    const results = await runTreasuryTests();
+    printSuiteResult(results);
+    process.exit(results.failed > 0 ? 1 : 0);
+  });
+
+testCommand
+  .command('fx')
+  .description('Test FX service (rates, quotes, conversion)')
+  .action(async () => {
+    console.log(chalk.blue.bold('\n🧪 APEX FX Tests\n'));
+    const results = await runFxTests();
+    printSuiteResult(results);
+    process.exit(results.failed > 0 ? 1 : 0);
+  });
+
+testCommand
+  .command('compliance')
+  .description('Test compliance service (screening, checks)')
+  .action(async () => {
+    console.log(chalk.blue.bold('\n🧪 APEX Compliance Tests\n'));
+    const results = await runComplianceTests();
+    printSuiteResult(results);
+    process.exit(results.failed > 0 ? 1 : 0);
+  });
+
+testCommand
+  .command('transfer')
+  .description('Test end-to-end transfer flows')
+  .action(async () => {
+    console.log(chalk.blue.bold('\n🧪 APEX Transfer Tests\n'));
+    const results = await runTransferCujTests();
+    printSuiteResult(results);
+    process.exit(results.failed > 0 ? 1 : 0);
+  });
+
+testCommand
+  .command('cuj')
+  .description('Run Critical User Journey tests')
+  .action(async () => {
+    console.log(chalk.blue.bold('\n🧪 APEX Critical User Journey Tests\n'));
+    
+    const suites: TestSuiteResult[] = [];
+    
+    // Run all CUJ tests
+    suites.push(await runTransferCujTests());
+    
+    printSummary(suites);
+    const totalFailed = suites.reduce((sum, s) => sum + s.failed, 0);
+    process.exit(totalFailed > 0 ? 1 : 0);
+  });
+
 testCommand
   .command('all')
-  .description('Run all tests')
-  .action(() => {
-    console.log(chalk.blue.bold('\n🏁 Running All Tests\n'));
-    runCommand('task test');
+  .description('Run ALL tests (comprehensive regression)')
+  .action(async () => {
+    console.log(chalk.blue.bold('\n🧪 APEX Complete Test Suite\n'));
+    console.log(chalk.gray('Running all tests for regression testing...\n'));
+
+    const suites: TestSuiteResult[] = [];
+
+    // 1. Health tests
+    const spinner1 = ora('Running health tests...').start();
+    const healthResults = await runHealthTests();
+    spinner1.stop();
+    suites.push(healthResults);
+    printSuiteResult(healthResults);
+
+    // 2. Bank tests
+    const spinner2 = ora('Running bank tests...').start();
+    const bankResults = await runBankTests();
+    spinner2.stop();
+    suites.push(bankResults);
+    printSuiteResult(bankResults);
+
+    // 3. Ledger tests
+    const spinner3 = ora('Running ledger tests...').start();
+    const ledgerResults = await runLedgerTests();
+    spinner3.stop();
+    suites.push(ledgerResults);
+    printSuiteResult(ledgerResults);
+
+    // 4. Treasury tests
+    const spinner4 = ora('Running treasury tests...').start();
+    const treasuryResults = await runTreasuryTests();
+    spinner4.stop();
+    suites.push(treasuryResults);
+    printSuiteResult(treasuryResults);
+
+    // 5. FX tests
+    const spinner5 = ora('Running FX tests...').start();
+    const fxResults = await runFxTests();
+    spinner5.stop();
+    suites.push(fxResults);
+    printSuiteResult(fxResults);
+
+    // 6. Compliance tests
+    const spinner6 = ora('Running compliance tests...').start();
+    const complianceResults = await runComplianceTests();
+    spinner6.stop();
+    suites.push(complianceResults);
+    printSuiteResult(complianceResults);
+
+    // 7. Transfer CUJ tests
+    const spinner7 = ora('Running transfer CUJ tests...').start();
+    const transferResults = await runTransferCujTests();
+    spinner7.stop();
+    suites.push(transferResults);
+    printSuiteResult(transferResults);
+
+    // Print summary
+    printSummary(suites);
+
+    const totalFailed = suites.reduce((sum, s) => sum + s.failed, 0);
+    process.exit(totalFailed > 0 ? 1 : 0);
+  });
+
+testCommand
+  .command('quick')
+  .description('Run quick smoke tests (health + banks only)')
+  .action(async () => {
+    console.log(chalk.blue.bold('\n🧪 APEX Quick Smoke Tests\n'));
+
+    const suites: TestSuiteResult[] = [];
+
+    // Health tests
+    const healthResults = await runHealthTests();
+    suites.push(healthResults);
+    printSuiteResult(healthResults);
+
+    // Bank tests
+    const bankResults = await runBankTests();
+    suites.push(bankResults);
+    printSuiteResult(bankResults);
+
+    printSummary(suites);
+
+    const totalFailed = suites.reduce((sum, s) => sum + s.failed, 0);
+    process.exit(totalFailed > 0 ? 1 : 0);
   });

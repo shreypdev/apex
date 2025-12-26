@@ -1,0 +1,34 @@
+{
+  "id": "fx-wise-create-quote",
+  "name": "Wise API - Create FX Quote",
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/quotes",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$.sourceCurrency"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "id": "{{randomValue type='UUID'}}",
+      "sourceCurrency": "{{jsonPath request.body '$.sourceCurrency'}}",
+      "targetCurrency": "{{jsonPath request.body '$.targetCurrency'}}",
+      "sourceAmount": "{{jsonPath request.body '$.sourceAmount'}}",
+      "targetAmount": "{{math (jsonPath request.body '$.sourceAmount') '*' 1.3525}}",
+      "rate": 1.3525,
+      "fee": 2.50,
+      "expiresAt": "{{now offset='5 minutes' format='yyyy-MM-dd\\'T\\'HH:mm:ss\\'Z\\''}}",
+      "createdAt": "{{now format='yyyy-MM-dd\\'T\\'HH:mm:ss\\'Z\\''}}",
+      "status": "ACTIVE",
+      "provider": "WISE"
+    },
+    "transformers": ["response-template"]
+  }
+}
+

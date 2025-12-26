@@ -1,0 +1,212 @@
+# APEX Payment Rail - Development Rules
+
+## 🎯 Project Overview
+APEX is a B2B payment rail infrastructure for USD↔CAD cross-border transfers.
+Think of it like Stripe or Wise API - invisible to end users, used by fintechs.
+
+## 📋 Core Development Rules
+
+### Rule 1: Always Update TODO.md
+After completing ANY task:
+1. Mark the checkbox as complete: `- [ ]` → `- [x]`
+2. Update progress percentages in the dashboard
+3. Add completion date if significant milestone
+4. Add any new tasks discovered during implementation
+
+### Rule 2: All Features Must Be CLI-Testable
+Every new feature MUST have a corresponding CLI test command:
+```
+apex test <feature>      # Test specific feature
+apex test all            # Run all tests
+apex test cuj            # Run all Critical User Journeys
+```
+
+Feature → CLI mapping:
+- Webhook Delivery → `apex test webhooks`
+- API Key Management → `apex test auth`
+- FX Integration → `apex test fx`
+- Compliance Screening → `apex test compliance`
+- Bank Connectors → `apex test banks`
+- Ledger Service → `apex test ledger`
+- Treasury Service → `apex test treasury`
+- Full Transfer Flow → `apex test transfer`
+
+### Rule 3: No Regressions
+Before committing:
+1. Run `apex test all` to verify nothing broke
+2. Run `apex health` to verify services are healthy
+3. If any test fails, fix it before proceeding
+
+### Rule 4: Test After Every Change
+After implementing a feature:
+1. Add CLI test command for the feature
+2. Run the test to verify it works
+3. Fix any bugs found
+4. Run `apex test all` to ensure no regressions
+
+### Rule 5: CLI Is the Source of Truth for Testing
+- All test flows should be runnable via CLI
+- Tests should output clear PASS/FAIL results
+- Tests should be idempotent (can run multiple times)
+- Tests should clean up after themselves when possible
+
+### Rule 6: Verify All Changes Work
+After making changes:
+1. Build the affected component (`npm run build` for CLI, `gradle build` for services)
+2. Run relevant tests to verify the change works
+3. Run `apex test all` to ensure no regressions
+4. Fix any failing tests BEFORE considering the task complete
+5. If tests fail, investigate root cause (wrong endpoint, wrong data, service issue)
+
+### Rule 7: Test Commands Must Match Service APIs
+When writing CLI tests:
+1. Check actual service controller endpoints (not assumed)
+2. Use correct HTTP methods and paths
+3. Use correct request/response field names (snake_case vs camelCase)
+4. Handle both success and error cases
+5. Document any service-specific quirks in test comments
+
+## 🏗️ Architecture Rules
+
+### Service Communication
+- Services communicate via REST APIs (sync) and Kafka (async)
+- Use circuit breakers for external calls (Resilience4j)
+- Implement retry with exponential backoff for transient failures
+- All service-to-service calls should have timeouts
+
+### Database
+- Use PostgreSQL for persistent data
+- Use Redis for caching and idempotency
+- Never use `ddl-auto: update` in production
+- Always use Flyway for migrations
+
+### API Design
+- Follow REST conventions
+- Use consistent error response format
+- Include correlation IDs in all requests/responses
+- Version APIs: `/api/v1/...`
+
+### Security
+- Never log PII (mask account numbers, names)
+- Store only hashed API keys
+- Use mTLS between services in production
+- Validate all inputs
+
+## 📁 Code Organization
+
+### Service Structure
+```
+apps/{service}/
+├── src/main/kotlin/{package}/
+│   ├── config/          # Configuration classes
+│   ├── controller/      # REST endpoints
+│   ├── domain/          # Domain models
+│   ├── dto/             # Request/Response DTOs
+│   ├── repository/      # Data access
+│   ├── service/         # Business logic
+│   └── {Service}Application.kt
+└── src/main/resources/
+    └── application.yml
+```
+
+### CLI Structure
+```
+apps/cli/src/
+├── commands/           # CLI commands
+│   ├── test.ts        # All test commands
+│   └── ...
+├── utils/             # Shared utilities
+└── index.ts           # Entry point
+```
+
+## 🧪 Testing Standards
+
+### Test Categories
+1. **Health Tests** - Verify services are running
+2. **Unit Tests** - Test individual functions
+3. **Integration Tests** - Test service interactions
+4. **CUJ Tests** - Critical User Journey end-to-end tests
+5. **Regression Tests** - Verify nothing broke
+
+### CUJ (Critical User Journeys)
+1. USD→CAD Transfer (happy path)
+2. CAD→USD Transfer (happy path)
+3. Transfer with compliance flag (manual review)
+4. Transfer with NSF (insufficient funds)
+5. Transfer cancellation
+6. FX quote and acceptance
+7. Webhook delivery and verification
+8. API key generation and validation
+
+### Test Output Format
+```
+✓ PASS: Test name (duration)
+✗ FAIL: Test name - Error message
+⊘ SKIP: Test name - Reason
+```
+
+## 🔄 Workflow
+
+### Adding a New Feature
+1. Create feature branch
+2. Implement feature
+3. Add CLI test command in `apps/cli/src/commands/test.ts`
+4. Run `apex test <feature>` to verify
+5. Run `apex test all` to check for regressions
+6. Update TODO.md (mark complete, add new items if needed)
+7. Create PR
+
+### Fixing a Bug
+1. Write a test that reproduces the bug
+2. Fix the bug
+3. Verify the test passes
+4. Run `apex test all` for regressions
+5. Update TODO.md if relevant
+
+## 📊 Service Ports
+| Service | Port | URL |
+|---------|------|-----|
+| Orchestrator | 8090 | http://localhost:8090 |
+| Ledger | 8091 | http://localhost:8091 |
+| Treasury | 8092 | http://localhost:8092 |
+| FX | 8093 | http://localhost:8093 |
+| Compliance | 8094 | http://localhost:8094 |
+| Fake Bank US | 8181 | http://localhost:8181 |
+| Fake Bank CA | 8182 | http://localhost:8182 |
+| Kong Gateway | 8000 | http://localhost:8000 |
+| Kafka UI | 8085 | http://localhost:8085 |
+| Grafana | 3000 | http://localhost:3000 |
+| Jaeger | 16686 | http://localhost:16686 |
+| PostgreSQL | 5432 | localhost:5432 |
+| Redis | 6379 | localhost:6379 |
+
+## 🚨 Common Pitfalls
+1. Don't use `any` type in TypeScript - define proper interfaces
+2. Don't ignore errors - always handle or propagate
+3. Don't hardcode URLs - use environment variables
+4. Don't skip tests - they exist for a reason
+5. Don't forget to update TODO.md - it's the source of truth
+
+## 📝 Commit Message Format
+```
+type(scope): description
+
+[body]
+
+[footer]
+```
+
+Types: feat, fix, docs, test, refactor, chore
+Scope: cli, orchestrator, ledger, fx, compliance, treasury, infra
+
+Example:
+```
+feat(cli): add comprehensive test command for all CUJs
+
+- Added `apex test cuj` command
+- Added individual test commands for each service
+- Added `apex test all` for complete regression testing
+
+Updates TODO.md Phase 1 progress
+```
+

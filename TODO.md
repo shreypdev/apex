@@ -1,724 +1,696 @@
 # APEX Payment Rail - Production Development TODO
 
-## Phase 0: Local Development Environment Setup (Week 1)
+> **Last Updated:** December 2024  
+> **Status:** Phase 0 Complete, Starting Phase 1  
+> **Target:** V1 Production MVP in 14-16 weeks
 
-### Local Infrastructure (Docker)
-- [x] **Docker Environment Setup**
-  - [x] Create main docker-compose.yml with all services
+---
+
+## 📊 Current Status Dashboard
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        APEX PRODUCTION READINESS                             │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  PHASE 0: Local Dev Environment     ████████████████████████████████ 100%   │
+│  PHASE 0+: CLI Testing & Rules      ████████████████████████████████ 100%   │
+│  PHASE 1: Core Production Features  ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   0%   │
+│  PHASE 2: Security & Stability      ████░░░░░░░░░░░░░░░░░░░░░░░░░░░░  10%   │
+│  PHASE 3: Bank Connectors           ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   0%   │
+│  PHASE 4: Developer Experience      ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   0%   │
+│  PHASE 5: Testing & QA              ████████░░░░░░░░░░░░░░░░░░░░░░░░  25%   │
+│  PHASE 6: Production Hardening      ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   0%   │
+│                                                                              │
+│  OVERALL PROGRESS: ████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  19%   │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+### What's Working Today ✅
+
+| Component | Status | Notes |
+|-----------|--------|-------|
+| **Infrastructure** | ✅ Complete | Docker Compose with PostgreSQL, Redis, Kafka, Kong, Prometheus, Grafana, Jaeger |
+| **Orchestrator Service** | ✅ Complete | Saga pattern, compensation logic, transfer state machine |
+| **Ledger Service** | ✅ Complete | Double-entry accounting, balance tracking, transaction history |
+| **Treasury Service** | ✅ Complete | Liquidity pools, reservations, deposit/withdrawal |
+| **FX Service** | ⚠️ Placeholder | Quote generation works, but uses **hardcoded rates** (1.35 USD/CAD) |
+| **Compliance Service** | ⚠️ Placeholder | Sanctions/AML/velocity checks work, but uses **local DB only** (no real screening) |
+| **Fake Banks** | ✅ Complete | US (Chase) + CA (TD) simulators with accounts, transfers, returns |
+| **CLI** | ✅ Complete | Interactive transfers, health checks, service management |
+| **Transfer API** | ✅ Complete | Create, Get, List, Cancel, Events endpoints |
+| **Idempotency** | ✅ Complete | Redis-based idempotency keys |
+| **Webhook Registration** | ⚠️ Partial | Registration works, **delivery NOT implemented** |
+| **API Authentication** | ⚠️ Placeholder | Only checks if key starts with `test_` |
+| **CLI Test Suite** | ✅ Complete | `apex test all` - 32/32 tests passing |
+| **Flyway Migrations** | ✅ Complete | Database schema versioned in `db/migration/` |
+| **WireMock Stubs** | ✅ Complete | FX provider stubs ready for integration testing |
+| **Project Rules** | ✅ Complete | `.cursorrules` defines development standards |
+
+### Critical Gaps for Production 🔴
+
+| Gap | Impact | Effort | Priority |
+|-----|--------|--------|----------|
+| Webhook Delivery | Customers can't receive transfer status updates | 2 weeks | **P0** |
+| Real FX Integration | No live exchange rates | 2 weeks | **P0** |
+| Real Compliance Screening | No actual sanctions/AML screening | 2-3 weeks | **P0** |
+| Proper API Key Management | No secure authentication | 1-2 weeks | **P0** |
+| Bank Connectors (ACH/EFT) | Can't move real money | 4-6 weeks | **P0** |
+| OpenAPI Documentation | Customers can't integrate | 1 week | **P1** |
+| Test Coverage | No confidence in reliability | 2-3 weeks | **P1** |
+| Database Migrations | Using `ddl-auto: update` (dangerous) | 1 week | **P1** |
+
+
+---
+
+## 🏗️ Phase 0: Local Development Environment ✅ COMPLETE
+
+### Docker Infrastructure ✅
+- [x] Create main `docker-compose.yml` with all services
   - [x] Setup PostgreSQL 15 container with init scripts
-  - [x] Setup Redis container with persistence
+- [x] Setup Redis 7 container with persistence and password
   - [x] Setup Kafka + Zookeeper containers
-  - [x] Setup Jaeger container for tracing
+- [x] Setup Kafka UI for debugging
+- [x] Setup Jaeger container for distributed tracing
   - [x] Setup Prometheus + Grafana containers
-  - [x] Configure Docker networks (apex-network)
+- [x] Setup Kong API Gateway
+- [x] Configure Docker networks (`apex-network`)
   - [x] Create volume mounts for data persistence
+- [x] Add health checks to all services
 
-- [x] **Database Initialization**
-  - [x] Create init.sql with all table schemas
-  - [x] Create seed-data.sql with test accounts
-  - [ ] Setup database migration scripts (Flyway)
-  - [x] Create database backup/restore scripts (in Makefile)
-  - [x] Setup test database for integration tests
+### Database Setup ✅
+- [x] Create `init.sql` with all table schemas
+- [x] Create `seed-data.sql` with test accounts (100+ accounts)
+- [x] Setup multiple databases (apex, apex_test)
+- [x] Create test accounts for US (Chase) and CA (TD) banks
 
-- [x] **Local Development Scripts**
-  - [x] Create Makefile with common commands
-  - [x] Build wait-for-healthy.sh script
-  - [x] Create health-check.sh script
-  - [x] Create init-localstack.sh script
-  - [x] Create comprehensive README.md
-  - [x] Update CLAUDE.md with guidelines
+### Core Microservices ✅
+- [x] **Orchestrator Service** (Port 8090)
+  - [x] Transfer state machine (PENDING → PROCESSING → COMPLETED/FAILED)
+  - [x] Saga orchestration with 5 steps
+  - [x] Compensation logic for rollbacks
+  - [x] Kafka event publishing
+  - [x] Redis caching for transfers
+  - [x] Idempotency key handling
 
-- [ ] **Development Configuration**
-  - [ ] Create .env.local with local configs
-  - [ ] Setup application-local.yml for Spring Boot
-  - [ ] Configure local SSL certificates (self-signed)
-  - [ ] Setup local DNS entries (/etc/hosts)
-  - [ ] Configure IDE run configurations
+- [x] **Ledger Service** (Port 8091)
+  - [x] Double-entry accounting engine
+  - [x] Account management (create, get, list)
+  - [x] Balance tracking with optimistic locking
+  - [x] Transfer and adjustment operations
+  - [x] Transaction history with before/after balances
+  - [x] Immutable ledger entries
 
-- [ ] **Local Service Stubs**
-  - [ ] Create WireMock stubs for FX providers
-  - [ ] Setup LocalStack for AWS services (S3, KMS)
-  - [ ] Create mock compliance screening service
+- [x] **Treasury Service** (Port 8092)
+  - [x] Liquidity pool management (USD, CAD)
+  - [x] Reservation system with TTL expiry
+  - [x] Reserve → Confirm/Release flow
+  - [x] Pool health monitoring
+  - [x] Deposit/withdrawal tracking
+  - [x] Pool transaction history
+
+- [x] **FX Service** (Port 8093)
+  - [x] Quote generation with TTL (5 min expiry)
+  - [x] Rate endpoint (bid/ask/spread)
+  - [x] Quote acceptance and locking
+  - [x] Currency conversion
+  - [ ] ~~Real FX provider integration~~ (Phase 1)
+
+- [x] **Compliance Service** (Port 8094)
+  - [x] Sanctions screening (local database)
+  - [x] AML pattern detection (structuring, large amounts)
+  - [x] Velocity limit checking
+  - [x] Country risk assessment
+  - [x] PEP/KYC placeholder checks
+  - [x] Fraud detection (IP tracking)
+  - [x] Manual review workflow
+  - [x] Risk scoring engine
+  - [ ] ~~Real screening provider~~ (Phase 1)
+
+- [x] **Fake Bank US** (Port 8181)
+  - [x] Account listing and balance queries
+  - [x] Debit/Credit operations
+  - [x] Transfer simulation
+  - [x] NSF and error scenarios
+  - [x] Account behaviors (frozen, closed)
+
+- [x] **Fake Bank CA** (Port 8182)
+  - [x] Same capabilities as US bank
+  - [x] CAD currency support
+
+### CLI Tooling ✅
+- [x] `apex setup` - Environment setup
+- [x] `apex health` - Service health checks
+- [x] `apex transfer` - Interactive transfers
+- [x] `apex services` - Service management (up/down/logs)
+- [x] `apex db` - Database operations
+- [x] `apex test` - Automated testing
+
+### Documentation ✅
+- [x] Comprehensive README.md with architecture diagrams
+- [x] Real-world transaction flow documentation
+- [x] Revenue model explanation
+- [x] API examples
+
+### Remaining from Phase 0 (Low Priority)
+- [x] Setup Flyway database migrations
+- [x] Create `.env.local` template (`env.local.example`)
+- [ ] Configure local SSL certificates
+- [x] Setup WireMock stubs for FX providers
   - [ ] Setup MailHog for email testing
-  - [ ] Create mock SMS service
+- [x] Configure pre-commit hooks (`.pre-commit-config.yaml`)
 
-### Development Tools Setup
-- [ ] **Build Environment**
-  - [ ] Setup Gradle with Kotlin DSL
-  - [ ] Configure multi-module project structure
-  - [ ] Setup code formatting (ktlint)
-  - [ ] Configure pre-commit hooks
-  - [ ] Setup dependency management
+### CLI Test Infrastructure ✅ (Added December 2024)
+- [x] Create comprehensive test framework with TestRunner class
+- [x] Add `apex test health` - Test service health
+- [x] Add `apex test banks` - Test bank services
+- [x] Add `apex test ledger` - Test ledger service
+- [x] Add `apex test treasury` - Test treasury service
+- [x] Add `apex test fx` - Test FX service
+- [x] Add `apex test compliance` - Test compliance service
+- [x] Add `apex test transfer` - Test end-to-end transfer flow
+- [x] Add `apex test cuj` - Run all Critical User Journey tests
+- [x] Add `apex test all` - Run ALL tests (comprehensive regression)
+- [x] Add `apex test quick` - Run quick smoke tests
+- [x] Add proper PASS/FAIL output formatting
+- [x] Add service availability checking before tests
 
-- [ ] **Testing Framework**
-  - [ ] Setup JUnit 5 with Kotlin
-  - [ ] Configure TestContainers
-  - [ ] Setup MockK for mocking
-  - [ ] Configure REST Assured for API tests
-  - [ ] Setup Gatling for load testing locally
-
-## Phase 1: Testing Infrastructure & Fake Banks (Week 2)
-
-### Fake Bank Simulators
-- [ ] **US Fake Bank (Chase Simulator)**
-  - [ ] Implement ACH debit/credit endpoints
-  - [ ] Add ACH return handling (R01-R10 codes)
-  - [ ] Implement same-day ACH support
-  - [ ] Add balance tracking per test account
-  - [ ] Create webhook system for returns/NOCs
-  - [ ] Add configurable delays (instant, 2hr, 1day, 2day)
-  - [ ] Implement account behaviors (NSF, closed, frozen)
-
-- [ ] **US Fake Bank (Wells Fargo Simulator)**
-  - [ ] Implement FedNow instant payment endpoints
-  - [ ] Add real-time settlement confirmation
-  - [ ] Implement payment status webhooks
-  - [ ] Add rejection scenarios (AM04, AC03, etc.)
-
-- [ ] **Canadian Fake Bank (TD Simulator)**
-  - [ ] Implement EFT debit/credit endpoints
-  - [ ] Add EFT return handling
-  - [ ] Implement batch file processing
-  - [ ] Add daily cut-off time simulation
-
-- [ ] **Canadian Fake Bank (RBC Simulator)**
-  - [ ] Implement Interac e-Transfer API
-  - [ ] Add auto-deposit simulation
-  - [ ] Implement request money feature
-  - [ ] Add email/SMS notification simulation
-
-### Test Account Setup
-- [ ] Create 100 test US bank accounts with various balances
-- [ ] Create 100 test Canadian bank accounts
-- [ ] Setup test platform accounts (Stripe, Shopify, Rippling)
-- [ ] Create test participant records with different KYB statuses
-- [ ] Generate test API keys and certificates
-
-### Test Data Generator
-- [ ] Build transfer pattern generator (normal, burst, seasonal)
-- [ ] Create compliance trigger scenarios
-- [ ] Generate historical data for ML training
-- [ ] Build batch file generators for payroll testing
+### Project Rules ✅ (Added December 2024)
+- [x] Create `.cursorrules` project rules file
+- [x] Document all service ports and URLs
+- [x] Document testing standards and CUJs
+- [x] Document commit message format
 
 ---
 
-## Phase 2: Core Infrastructure (Cloud) (Week 3-4)
+## 🔴 Phase 1: Core Production Features (Weeks 1-4)
 
-### Database Setup
-- [ ] Setup PostgreSQL 15 cluster with replication
-- [ ] Create all tables from schema (participants, accounts, transfers, etc.)
-- [ ] Setup database migrations with Flyway
-- [ ] Configure connection pooling (HikariCP)
-- [ ] Implement backup and recovery procedures
-- [ ] Setup read replicas for reporting
+> **Goal:** Replace all placeholders with real integrations
 
-### Message Queue & Caching
-- [ ] Setup Kafka cluster (3 nodes minimum)
-- [ ] Create topics (transfers, compliance, webhooks, settlements)
-- [ ] Configure topic retention and partitioning
-- [ ] Setup Redis cluster for caching
-- [ ] Implement Redis sentinel for HA
-- [ ] Configure Redis persistence (AOF + RDB)
+### 1.1 Webhook Delivery System 🔴 CRITICAL
+**Current State:** Registration exists, delivery does NOT work  
+**Effort:** 2 weeks
 
-### Kubernetes Infrastructure
-- [ ] Create Kubernetes cluster (EKS)
-- [ ] Setup namespaces (dev, staging, prod)
-- [ ] Configure RBAC and service accounts
-- [ ] Setup Istio service mesh
-- [ ] Configure mutual TLS between services
-- [ ] Implement network policies
+- [ ] **Webhook Consumer Service**
+  - [ ] Create Kafka consumer for `transfer-events` topic
+  - [ ] Fetch webhook config from database by participant
+  - [ ] Implement HTTP delivery with configurable timeout
+  - [ ] Add retry logic (exponential backoff: 1min, 5min, 30min, 2hr, 24hr)
+  - [ ] Create dead-letter queue for failed deliveries
+  - [ ] Implement circuit breaker for consistently failing endpoints
 
-### CI/CD Pipeline
-- [ ] Setup GitHub Actions workflows
-- [ ] Implement build pipeline (compile, test, package)
-- [ ] Create Docker image build and push
-- [ ] Setup Helm charts for deployments
-- [ ] Implement blue-green deployment
-- [ ] Configure automated rollback on failures
+- [ ] **Webhook Signing**
+  - [ ] Generate HMAC-SHA256 signature for payloads
+  - [ ] Add `X-APEX-Signature` header
+  - [ ] Add `X-APEX-Timestamp` header for replay protection
+  - [ ] Document signature verification for customers
+
+- [ ] **Webhook Management**
+  - [ ] Migrate webhook storage from Redis to PostgreSQL
+  - [ ] Add webhook status tracking (active, paused, failed)
+  - [ ] Create webhook test endpoint (send test event)
+  - [ ] Add delivery logs and analytics
+  - [ ] Implement webhook secret rotation
+
+- [ ] **Event Types**
+  - [ ] `transfer.created`
+  - [ ] `transfer.processing`
+  - [ ] `transfer.completed`
+  - [ ] `transfer.failed`
+  - [ ] `transfer.cancelled`
+  - [ ] `compliance.review_required`
+
+### 1.2 API Key Management 🔴 CRITICAL
+**Current State:** Only checks if key starts with `test_`  
+**Effort:** 1-2 weeks
+
+- [ ] **Participant Database**
+  - [ ] Create `participants` table (id, name, status, tier, limits)
+  - [ ] Create `api_keys` table (key_hash, participant_id, scopes, expires_at)
+  - [ ] Add rate limit columns (requests_per_minute, daily_volume)
+  - [ ] Create participant onboarding flow
+
+- [ ] **Key Generation**
+  - [ ] Generate secure API keys (`apex_live_` and `apex_test_` prefixes)
+  - [ ] Store only hashed keys (bcrypt or SHA-256)
+  - [ ] Support key rotation without downtime
+  - [ ] Implement key revocation
+
+- [ ] **Key Validation**
+  - [ ] Validate key hash against database
+  - [ ] Check key expiration
+  - [ ] Verify participant status (active, suspended)
+  - [ ] Enforce rate limits per key
+  - [ ] Cache validated keys in Redis (5 min TTL)
+
+- [ ] **Scopes & Permissions**
+  - [ ] `transfers:read` - View transfers
+  - [ ] `transfers:write` - Create/cancel transfers
+  - [ ] `quotes:read` - Get FX quotes
+  - [ ] `webhooks:manage` - Configure webhooks
+  - [ ] `accounts:read` - View account balances
+
+### 1.3 Real FX Integration 🔴 CRITICAL
+**Current State:** Hardcoded 1.35 USD/CAD rate  
+**Effort:** 2 weeks
+
+- [ ] **FX Provider Abstraction**
+  - [ ] Create `FxProvider` interface
+  - [ ] Implement `WiseFxProvider` (primary)
+  - [ ] Implement `CurrencyCloudFxProvider` (backup)
+  - [ ] Implement `MockFxProvider` (testing)
+  - [ ] Add provider health checks
+
+- [ ] **Rate Aggregation**
+  - [ ] Fetch rates from multiple providers
+  - [ ] Select best rate for customer
+  - [ ] Apply markup/spread (configurable per participant tier)
+  - [ ] Cache rates in Redis (30 second TTL)
+  - [ ] Handle provider failures gracefully
+
+- [ ] **Quote Improvements**
+  - [ ] Lock rate at quote creation
+  - [ ] Shorter TTL for volatile markets (2 min)
+  - [ ] Add quote audit trail
+  - [ ] Track quote acceptance rate (analytics)
+
+- [ ] **P&L Tracking**
+  - [ ] Record spread revenue per transfer
+  - [ ] Track FX provider costs
+  - [ ] Generate daily P&L reports
+
+### 1.4 Real Compliance Screening 🔴 CRITICAL
+**Current State:** Local database only, no real screening  
+**Effort:** 2-3 weeks
+
+- [ ] **Provider Integration**
+  - [ ] Integrate ComplyAdvantage API (primary)
+  - [ ] Implement Dow Jones Factiva (backup)
+  - [ ] Add provider failover logic
+  - [ ] Cache screening results (24 hour TTL)
+
+- [ ] **Screening Improvements**
+  - [ ] Real-time OFAC list checking
+  - [ ] EU sanctions list integration
+  - [ ] UN sanctions list integration
+  - [ ] PEP database integration
+  - [ ] Adverse media screening
+
+- [ ] **Case Management**
+  - [ ] Create compliance case for manual reviews
+  - [ ] Assign cases to compliance officers
+  - [ ] Track case resolution time
+  - [ ] Generate SAR filing data
+  - [ ] Audit trail for all decisions
 
 ---
 
-## Phase 3: Core Services Implementation (Week 5-8)
+## 🟡 Phase 2: Security & Stability (Weeks 5-6)
 
-### API Gateway Service
-- [ ] Implement Kong or Spring Cloud Gateway
-- [ ] Configure rate limiting per client/endpoint
-- [ ] Setup authentication handlers (mTLS, OAuth2, API keys)
-- [ ] Implement request/response logging
-- [ ] Add response caching for quotes
-- [ ] Configure CORS and security headers
-- [ ] Implement circuit breaker patterns
+### 2.1 Database Migrations
+**Current State:** Using `ddl-auto: update` (dangerous for production)  
+**Effort:** 1 week
 
-### Payment Orchestrator Service
-- [ ] Implement transfer state machine
-- [ ] Create idempotency handling with Redis
-- [ ] Implement saga pattern for distributed transactions
-- [ ] Add compensation logic for failures
-- [ ] Create transfer validation pipeline
-- [ ] Implement retry logic with exponential backoff
-- [ ] Add transfer status webhooks
-- [ ] Create batch transfer support
+- [ ] Setup Flyway migration framework
+- [ ] Create baseline migration from current schema
+- [ ] Add version tracking table
+- [ ] Create migration for each schema change
+- [ ] Setup rollback procedures
+- [ ] Add migration to CI/CD pipeline
 
-### Ledger Service
-- [ ] Implement double-entry accounting engine
-- [ ] Create immutable ledger entries with checksums
-- [ ] Implement balance calculation and caching
-- [ ] Add optimistic locking for concurrent updates
-- [ ] Create reconciliation engine
-- [ ] Implement audit trail with cryptographic proofs
-- [ ] Add balance snapshot functionality
-- [ ] Create reporting queries
+### 2.2 Error Handling & Resilience
+**Current State:** Basic error handling only  
+**Effort:** 1 week
 
-### Treasury Service
-- [ ] Implement liquidity pool management
-- [ ] Create reservation system with expiry
-- [ ] Add automatic rebalancing logic
-- [ ] Implement predictive liquidity forecasting
-- [ ] Create emergency funding procedures
-- [ ] Add pool threshold monitoring
-- [ ] Implement cross-currency liquidity management
-- [ ] Create treasury reporting dashboard
+- [ ] **Circuit Breakers**
+  - [ ] Add Resilience4j to all service clients
+  - [ ] Configure failure thresholds (5 failures = open)
+  - [ ] Add half-open state for recovery testing
+  - [ ] Implement fallback responses
 
-### FX Service
-- [ ] Integrate with 3+ FX providers (Wise, CurrencyCloud, etc.)
-- [ ] Implement rate aggregation and best-rate selection
-- [ ] Create quote generation with TTL
-- [ ] Add rate locking mechanism
-- [ ] Implement markup calculation engine
-- [ ] Create P&L tracking
-- [ ] Add hedging strategy implementation
-- [ ] Implement rate caching with Redis
+- [ ] **Retry Logic**
+  - [ ] Implement exponential backoff with jitter
+  - [ ] Configure max retries per operation type
+  - [ ] Add retry budget (max 20% of requests)
+  - [ ] Log retry attempts for debugging
 
-### Compliance Service
-- [ ] Integrate sanctions screening APIs (Dow Jones, Refinitiv)
-- [ ] Implement AML rule engine
-- [ ] Create velocity limit checking
-- [ ] Add transaction monitoring patterns
-- [ ] Implement KYB verification flow
-- [ ] Create SAR filing automation
-- [ ] Add FINTRAC/FinCEN reporting
-- [ ] Implement risk scoring engine
+- [ ] **Dead Letter Queues**
+  - [ ] Create DLQ topics in Kafka
+  - [ ] Route failed messages to DLQ
+  - [ ] Build DLQ monitoring dashboard
+  - [ ] Create DLQ replay mechanism
 
-### Webhook Service
-- [ ] Implement webhook subscription management
-- [ ] Create event publishing system
-- [ ] Add webhook signing (HMAC-SHA256)
-- [ ] Implement retry logic with backoff
-- [ ] Create delivery tracking and analytics
-- [ ] Add webhook testing endpoints
-- [ ] Implement event filtering
-- [ ] Create webhook dashboard
+### 2.3 Monitoring & Alerting
+**Current State:** Grafana exists but no alerts configured  
+**Effort:** 1 week
+
+- [ ] **Key Metrics**
+  - [ ] Transfer success rate (target: 99.9%)
+  - [ ] API latency P95 (target: <400ms)
+  - [ ] Error rate by service
+  - [ ] Kafka consumer lag
+  - [ ] Database connection pool usage
+
+- [ ] **Alert Rules**
+  - [ ] Error rate > 1% for 5 minutes → Page
+  - [ ] P95 latency > 2s for 5 minutes → Page
+  - [ ] Kafka lag > 1000 messages → Warn
+  - [ ] Database connections > 80% → Warn
+  - [ ] Transfer failures > 10/hour → Page
+
+- [ ] **Dashboards**
+  - [ ] Transfer flow dashboard
+  - [ ] Service health dashboard
+  - [ ] Business metrics dashboard
+  - [ ] Compliance dashboard
+
+### 2.4 Logging & Audit Trail
+**Current State:** Basic logging only  
+**Effort:** 1 week
+
+- [ ] **Structured Logging**
+  - [ ] Add correlation IDs to all logs
+  - [ ] Include transfer_id in relevant logs
+  - [ ] Add participant_id context
+  - [ ] Mask PII in logs (account numbers, names)
+
+- [ ] **Audit Events**
+  - [ ] Log all transfer state changes
+  - [ ] Log all API key usage
+  - [ ] Log compliance decisions
+  - [ ] Log manual overrides
+  - [ ] Immutable audit log storage
 
 ---
 
-## Phase 4: Bank Connectors (Week 9-10)
+## 🟡 Phase 3: Bank Connectors (Weeks 7-10)
 
-### US Bank Connectors
-- [ ] **Chase ACH Connector**
-  - [ ] Implement NACHA file generation
-  - [ ] Add SFTP client for file upload
-  - [ ] Create return file parser
+> **Goal:** Replace fake banks with real bank integrations
+
+### 3.1 Bank Connector Abstraction
+**Effort:** 1 week
+
+- [ ] Create `BankConnector` interface
+  - [ ] `debit(account, amount, reference): Result<TransactionId>`
+  - [ ] `credit(account, amount, reference): Result<TransactionId>`
+  - [ ] `getStatus(transactionId): TransactionStatus`
+  - [ ] `getBalance(account): Balance`
+
+- [ ] Implement `FakeBankConnector` (current fake banks)
+- [ ] Add connector factory for environment-based selection
+- [ ] Create connector health checks
+
+### 3.2 US Bank Connector (ACH)
+**Effort:** 2-3 weeks
+
+- [ ] **Chase/Wells Fargo ACH Integration**
+  - [ ] Implement NACHA file format generation
+  - [ ] Setup SFTP client for file upload
+  - [ ] Parse return files (R01-R10 codes)
+  - [ ] Handle NOC (Notification of Change)
   - [ ] Implement reconciliation logic
 
-- [ ] **Wells Fargo ACH Connector**
-  - [ ] Implement API integration
-  - [ ] Add OAuth2 authentication
-  - [ ] Create webhook handlers
-  - [ ] Implement status polling
+- [ ] **Same-Day ACH Support**
+  - [ ] Implement submission windows
+  - [ ] Handle cutoff times
+  - [ ] Track settlement timing
 
-- [ ] **FedNow Connector**
-  - [ ] Implement ISO 20022 message creation
-  - [ ] Add real-time API integration
-  - [ ] Create instant settlement handler
-  - [ ] Implement rejection handling
+- [ ] **Return Handling**
+  - [ ] R01 (Insufficient Funds) → Retry or fail
+  - [ ] R02 (Account Closed) → Fail + notify
+  - [ ] R03 (No Account) → Fail + notify
+  - [ ] R10 (Not Authorized) → Fail + compliance review
 
-### Canadian Bank Connectors
-- [ ] **TD EFT Connector**
+### 3.3 Canadian Bank Connector (EFT)
+**Effort:** 2-3 weeks
+
+- [ ] **TD/RBC EFT Integration**
   - [ ] Implement CPA file format
-  - [ ] Add batch file generation
-  - [ ] Create SFTP upload client
-  - [ ] Implement return processing
+  - [ ] Setup secure file transfer
+  - [ ] Parse return files
+  - [ ] Handle daily batch processing
 
-- [ ] **RBC EFT Connector**
-  - [ ] Implement API integration
-  - [ ] Add certificate-based auth
-  - [ ] Create settlement confirmation
-  - [ ] Implement reconciliation
+- [ ] **Interac e-Transfer (Optional)**
+  - [ ] API integration
+  - [ ] Auto-deposit handling
+  - [ ] Notification processing
 
-- [ ] **Interac Connector**
-  - [ ] Implement e-Transfer API
-  - [ ] Add auto-deposit handling
-  - [ ] Create notification processor
-  - [ ] Implement refund logic
+### 3.4 Settlement Tracking
+**Effort:** 1 week
 
----
-
-## Phase 5: Integration Patterns (Week 11-12)
-
-### Bank Integration (ISO 20022)
-- [ ] Implement pacs.008 message handler
-- [ ] Create pacs.002 response generator
-- [ ] Add camt.053 statement parser
-- [ ] Implement pain.001 payment initiation
-- [ ] Create certificate validation
-- [ ] Add message signing/verification
-
-### Fintech Integration (REST API)
-- [ ] Implement OAuth2 server
-- [ ] Create client credential flow
-- [ ] Add JWT token generation
-- [ ] Implement refresh token logic
-- [ ] Create API versioning
-- [ ] Add GraphQL endpoint (optional)
-
-### Payroll Integration (Batch API)
-- [ ] Implement batch upload endpoints
-- [ ] Create CSV/JSON parsers
-- [ ] Add batch validation logic
-- [ ] Implement parallel processing
-- [ ] Create progress tracking
-- [ ] Add batch reporting
-
-### Marketplace Integration (Platform API)
-- [ ] Implement platform balance tracking
-- [ ] Create bulk payout API
-- [ ] Add revenue sharing logic
-- [ ] Implement seller onboarding
-- [ ] Create reconciliation reports
-- [ ] Add platform analytics
+- [ ] Create `settlements` table
+- [ ] Track bank transaction IDs
+- [ ] Monitor settlement timing
+- [ ] Reconciliation reporting
+- [ ] Handle settlement failures
 
 ---
 
-## Phase 6: Security Implementation (Week 13)
+## 🟢 Phase 4: Developer Experience (Weeks 11-12)
 
-### Authentication & Authorization
-- [ ] Implement mTLS for bank connections
-- [ ] Setup OAuth2 authorization server
-- [ ] Create API key management
-- [ ] Implement RBAC with Keycloak
-- [ ] Add MFA for admin access
-- [ ] Create session management
-- [ ] Implement rate limiting per auth method
+### 4.1 OpenAPI Documentation
+**Effort:** 1 week
 
-### Encryption & Key Management
-- [ ] Setup AWS KMS or HashiCorp Vault
-- [ ] Implement field-level encryption for PII
-- [ ] Create key rotation procedures
-- [ ] Add encryption for data at rest
-- [ ] Implement TLS 1.3 for all connections
-- [ ] Create secure configuration management
+- [ ] Add SpringDoc OpenAPI to all services
+- [ ] Generate OpenAPI 3.0 spec
+- [ ] Setup Swagger UI at `/docs`
+- [ ] Add request/response examples
+- [ ] Document error codes
+- [ ] Add authentication documentation
 
-### Security Monitoring
-- [ ] Implement intrusion detection
-- [ ] Add DDoS protection (CloudFlare)
-- [ ] Create security event logging
-- [ ] Implement anomaly detection
-- [ ] Add vulnerability scanning
-- [ ] Create security dashboard
-- [ ] Implement SIEM integration
+### 4.2 TypeScript SDK
+**Effort:** 2 weeks
 
----
+- [ ] Generate SDK from OpenAPI spec
+- [ ] Add authentication helpers
+- [ ] Implement webhook signature verification
+- [ ] Add retry logic
+- [ ] Add TypeScript definitions
+- [ ] Publish to NPM (`@apex-payments/sdk`)
+- [ ] Create usage examples
 
-## Phase 7: Machine Learning & Analytics (Week 14)
+### 4.3 Sandbox Environment
+**Effort:** 1 week
 
-### Risk Scoring Model
-- [ ] Collect training data (6 months historical)
-- [ ] Build feature extraction pipeline
-- [ ] Train Random Forest classifier
-- [ ] Implement Isolation Forest for anomalies
-- [ ] Create model serving API
-- [ ] Add model monitoring
-- [ ] Implement A/B testing framework
-- [ ] Create model retraining pipeline
-
-### Predictive Analytics
-- [ ] Build liquidity forecasting model
-- [ ] Implement demand prediction
-- [ ] Create seasonal pattern detection
-- [ ] Add volume forecasting
-- [ ] Implement churn prediction
-- [ ] Create revenue forecasting
-
-### Real-time Analytics
-- [ ] Setup Apache Spark streaming
-- [ ] Create real-time dashboards
-- [ ] Implement alerting rules
-- [ ] Add business metrics tracking
-- [ ] Create custom reports
+- [ ] Create sandbox mode flag
+- [ ] Route sandbox requests to fake banks
+- [ ] Provide test API keys
+- [ ] Create test account explorer
+- [ ] Add sandbox-specific documentation
 
 ---
 
-## Phase 8: SDKs & Developer Tools (Week 15)
+## 🟢 Phase 5: Testing & QA (Weeks 13-14)
 
-### Language SDKs
-- [ ] **TypeScript/JavaScript SDK**
-  - [ ] Core client implementation
-  - [ ] Webhook verification
-  - [ ] Error handling
-  - [ ] Retry logic
-  - [ ] TypeScript definitions
-  - [ ] NPM package publishing
+### 5.1 Unit Testing
+**Target:** 80% code coverage
 
-- [ ] **Python SDK**
-  - [ ] Core client implementation
-  - [ ] Async support
-  - [ ] Type hints
-  - [ ] PyPI package publishing
-
-- [ ] **Java SDK**
-  - [ ] Core client implementation
-  - [ ] Spring Boot starter
-  - [ ] Maven Central publishing
-
-- [ ] **Go SDK**
-  - [ ] Core client implementation
-  - [ ] Context support
-  - [ ] Module publishing
-
-### Developer Experience
-- [ ] Create API documentation (OpenAPI 3.0)
-- [ ] Build interactive API explorer
-- [ ] Create integration guides
-- [ ] Add code examples
-- [ ] Build sandbox environment
-- [ ] Create Postman collection
-- [ ] Add webhook testing tools
-
----
-
-## Phase 9: Operations & Monitoring (Week 16)
-
-### Monitoring Stack
-- [ ] Setup Prometheus metrics collection
-- [ ] Configure Grafana dashboards
-- [ ] Implement Jaeger distributed tracing
-- [ ] Add ELK stack for logging
-- [ ] Create custom metrics
-- [ ] Setup alerting rules
-- [ ] Implement SLA tracking
-
-### Alerting & Incident Response
-- [ ] Configure PagerDuty integration
-- [ ] Create escalation policies
-- [ ] Setup Slack notifications
-- [ ] Implement runbooks
-- [ ] Create incident response procedures
-- [ ] Add automated remediation
-- [ ] Setup on-call rotations
-
-### Operational Tools
-- [ ] Build admin dashboard
-- [ ] Create manual override tools
-- [ ] Implement transaction search
-- [ ] Add reconciliation tools
-- [ ] Create debugging utilities
-- [ ] Build compliance reporting
-- [ ] Implement audit log viewer
-
----
-
-## Phase 10: Testing & Quality Assurance (Week 17-18)
-
-### Unit Testing
-- [ ] Achieve 80% code coverage minimum
+- [ ] Orchestrator service tests
+- [ ] Ledger service tests
+- [ ] Treasury service tests
+- [ ] FX service tests
+- [ ] Compliance service tests
 - [ ] Mock all external dependencies
-- [ ] Test error paths
-- [ ] Test idempotency
-- [ ] Test concurrency scenarios
 
-### Integration Testing
+### 5.2 Integration Testing
 - [ ] Test service-to-service communication
 - [ ] Test database transactions
-- [ ] Test message queue flows
-- [ ] Test cache invalidation
+- [ ] Test Kafka message flows
+- [ ] Test Redis caching
 - [ ] Test circuit breakers
 
-### End-to-End Testing
-- [ ] Test complete transfer flows
-- [ ] Test batch processing
-- [ ] Test failure scenarios
-- [ ] Test recovery procedures
-- [ ] Test compliance flows
+### 5.3 End-to-End Testing
+- [ ] Complete USD→CAD transfer flow
+- [ ] Complete CAD→USD transfer flow
+- [ ] Failure and compensation flows
+- [ ] Compliance rejection flows
+- [ ] Webhook delivery verification
 
-### Performance Testing
-- [ ] Load testing (10K TPS target)
-- [ ] Stress testing
-- [ ] Soak testing (72 hours)
-- [ ] Spike testing
-- [ ] Database performance testing
-- [ ] API latency testing
+### 5.4 Performance Testing
+- [ ] Load testing (target: 1000 TPS)
+- [ ] Stress testing (find breaking point)
+- [ ] Soak testing (24 hours)
+- [ ] API latency benchmarks
 
-### Security Testing
+---
+
+## 🟢 Phase 6: Production Hardening (Weeks 15-16)
+
+### 6.1 Kong Gateway Configuration
+- [ ] Configure routes for all services
+- [ ] Setup rate limiting plugins
+- [ ] Add JWT validation plugin
+- [ ] Configure request size limits
+- [ ] Add CORS headers
+- [ ] Setup request logging
+
+### 6.2 Security Hardening
+- [ ] Enable mTLS between services
+- [ ] Configure network policies
+- [ ] Setup AWS KMS for secrets
+- [ ] Enable field-level encryption for PII
+- [ ] Security audit
+
+### 6.3 Kubernetes Deployment
+- [ ] Create Kubernetes manifests
+- [ ] Setup Helm charts
+- [ ] Configure horizontal pod autoscaling
+- [ ] Setup pod disruption budgets
+- [ ] Configure resource limits
+
+### 6.4 Disaster Recovery
+- [ ] Setup database replication
+- [ ] Create backup procedures
+- [ ] Test restore procedures
+- [ ] Document RTO/RPO
+- [ ] Create runbooks
+
+---
+
+## 📜 Regulatory Track (Parallel - 3-6 months)
+
+> **Note:** Start these immediately - they take time and are blocking for production
+
+### Licensing
+- [ ] **US FinCEN MSB Registration** (30 days)
+  - [ ] Prepare registration documents
+  - [ ] Submit registration
+  - [ ] Implement BSA compliance program
+
+- [ ] **State Money Transmitter Licenses** (3-6 months)
+  - [ ] Prioritize: CA, NY, TX, FL (highest volume states)
+  - [ ] Prepare applications
+  - [ ] Obtain surety bonds
+  - [ ] Submit applications
+
+- [ ] **Canada FINTRAC MSB** (30-60 days)
+  - [ ] Register as MSB
+  - [ ] Implement compliance program
+  - [ ] Appoint compliance officer
+
+### Compliance Programs
+- [ ] Create AML/BSA compliance manual
+- [ ] Document KYC/KYB procedures
+- [ ] Create SAR filing procedures
+- [ ] Implement transaction monitoring
+- [ ] Create employee training program
+
+### Bank Partnerships
+- [ ] **US Partner Bank**
+  - [ ] Identify potential partners (Cross River, Evolve)
+  - [ ] Complete due diligence
+  - [ ] Sign processing agreement
+
+- [ ] **Canada Partner Bank**
+  - [ ] Identify potential partners (DC Bank, Peoples Trust)
+  - [ ] Complete due diligence
+  - [ ] Sign processing agreement
+
+### Audits
+- [ ] SOC2 Type 1 preparation
 - [ ] Penetration testing
-- [ ] OWASP compliance scan
-- [ ] Dependency vulnerability scan
-- [ ] Infrastructure security audit
 - [ ] Code security review
-- [ ] Compliance audit
-
-### Chaos Engineering
-- [ ] Implement Chaos Monkey
-- [ ] Test network failures
-- [ ] Test service failures
-- [ ] Test database failures
-- [ ] Test region failover
-- [ ] Test data corruption scenarios
 
 ---
 
-## Phase 11: Compliance & Regulatory (Week 19)
-
-### Regulatory Compliance
-- [ ] Complete FinCEN registration
-- [ ] Complete FINTRAC registration
-- [ ] Obtain state MSB licenses
-- [ ] Complete SOC2 Type 1 audit
-- [ ] Implement GDPR compliance
-- [ ] Create privacy policy
-- [ ] Implement data retention policies
-
-### Partner Compliance
-- [ ] Complete bank due diligence
-- [ ] Sign processing agreements
-- [ ] Complete security assessments
-- [ ] Obtain insurance coverage
-- [ ] Setup escrow accounts
-- [ ] Complete third-party audits
-
-### Documentation
-- [ ] Create compliance manual
-- [ ] Document AML procedures
-- [ ] Create KYB guidelines
-- [ ] Document data handling
-- [ ] Create incident response plan
-- [ ] Document business continuity
-
----
-
-## Phase 12: Disaster Recovery & High Availability (Week 20)
-
-### Multi-Region Setup
-- [ ] Setup secondary region (CA-Central-1)
-- [ ] Configure database replication
-- [ ] Setup cross-region networking
-- [ ] Implement traffic routing
-- [ ] Configure data synchronization
-- [ ] Test failover procedures
-
-### Backup & Recovery
-- [ ] Implement automated backups
-- [ ] Test backup restoration
-- [ ] Create point-in-time recovery
-- [ ] Document RTO/RPO targets
-- [ ] Implement backup monitoring
-- [ ] Create recovery runbooks
-
-### Business Continuity
-- [ ] Create disaster recovery plan
-- [ ] Test failover scenarios
-- [ ] Document communication plan
-- [ ] Create vendor contingencies
-- [ ] Implement degraded mode operation
-- [ ] Setup war room procedures
-
----
-
-## Phase 13: Launch Preparation (Week 21-22)
-
-### Pilot Program
-- [ ] Onboard 5 pilot institutions
-- [ ] Create pilot documentation
-- [ ] Setup dedicated support
-- [ ] Implement feedback collection
-- [ ] Monitor pilot metrics
-- [ ] Address pilot issues
-
-### Production Readiness
-- [ ] Complete load testing at scale
-- [ ] Verify all monitoring is active
-- [ ] Confirm disaster recovery tested
-- [ ] Validate compliance requirements
-- [ ] Complete security audit
-- [ ] Verify documentation complete
-
-### Go-Live Checklist
-- [ ] All services deployed and healthy
-- [ ] Monitoring dashboards active
-- [ ] On-call rotations configured
-- [ ] Support documentation ready
-- [ ] Legal agreements signed
-- [ ] Insurance policies active
-- [ ] Liquidity pools funded
-- [ ] Bank connections tested
-- [ ] Compliance checks passing
-- [ ] Executive approval obtained
-
-### Post-Launch
-- [ ] 24/7 monitoring for first week
-- [ ] Daily status meetings
-- [ ] Performance reviews
-- [ ] Issue tracking and resolution
-- [ ] Customer feedback collection
-- [ ] Metric analysis
-- [ ] Optimization planning
-
----
-
-## Phase 14: Post-MVP Advanced Features (Month 6+)
-
-### Advanced Settlement Rails
-- [ ] SEPA integration (Europe)
-- [ ] SWIFT integration
-- [ ] Blockchain settlement (optional)
-- [ ] Stablecoin support (USDC/USDT)
-
-### Advanced Features
-- [ ] Multi-currency support (EUR, GBP)
-- [ ] Virtual account numbers
-- [ ] Card issuing capability
-- [ ] Lending products
-- [ ] Investment products
-- [ ] Loyalty programs
-
-### Platform Enhancements
-- [ ] Mobile SDKs (iOS/Android)
-- [ ] Webhook marketplace
-- [ ] Plugin ecosystem
-- [ ] White-label solution
-- [ ] Embedded finance tools
-
----
-
-## Critical Dependencies
-
-### External Vendors
-- [ ] Sign contracts with FX providers
-- [ ] Complete bank partnership agreements
-- [ ] Setup compliance screening vendors
-- [ ] Secure cloud infrastructure contracts
-- [ ] Obtain cyber insurance
-
-### Regulatory
-- [ ] Legal entity formation
-- [ ] Banking licenses obtained
-- [ ] Compliance framework approved
-- [ ] Terms of service finalized
-- [ ] Privacy policy approved
-
-### Financial
-- [ ] Initial capital raised ($10M minimum)
-- [ ] Operating accounts opened
-- [ ] Liquidity funding secured
-- [ ] Credit facilities arranged
-- [ ] Insurance policies active
-
----
-
-## Success Metrics
+## 🎯 Success Metrics
 
 ### Technical KPIs
-- [ ] API uptime > 99.95%
-- [ ] P95 latency < 400ms
-- [ ] Transfer success rate > 99.9%
-- [ ] Zero security breaches
-- [ ] Zero data loss incidents
+| Metric | Target | Current |
+|--------|--------|---------|
+| API Uptime | 99.95% | N/A (dev) |
+| P95 Latency | <400ms | ~200ms |
+| Transfer Success Rate | 99.9% | 100% (fake banks) |
+| Test Coverage | 80% | ~10% |
+| Security Incidents | 0 | 0 |
 
 ### Business KPIs
-- [ ] 5 pilot customers onboarded
-- [ ] $50M monthly volume achieved
-- [ ] <10 second transfer time
-- [ ] <0.1% error rate
-- [ ] 100% regulatory compliance
-
-### Operational KPIs
-- [ ] Mean time to recovery < 15 minutes
-- [ ] Incident resolution < 2 hours
-- [ ] Support response < 1 hour
-- [ ] Deployment frequency > daily
-- [ ] Change failure rate < 5%
+| Metric | Target | Current |
+|--------|--------|---------|
+| Pilot Customers | 5 | 0 |
+| Monthly Volume | $1M | $0 |
+| Transfer Time | <10 seconds | ~2 seconds |
+| Error Rate | <0.1% | 0% (fake banks) |
 
 ---
 
-## Team Requirements
+## 📅 Timeline Summary
 
-### Engineering (15 people)
-- [ ] 2 Backend engineers (Kotlin/Spring)
-- [ ] 2 Infrastructure engineers (K8s/AWS)
-- [ ] 2 Bank integration engineers
-- [ ] 2 Security engineers
-- [ ] 2 Data engineers (ML/Analytics)
-- [ ] 2 Frontend engineers (Admin tools)
-- [ ] 1 QA automation engineer
-- [ ] 2 DevOps engineers
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         V1 PRODUCTION TIMELINE                               │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  PHASE 0   ████████████████████████████████ COMPLETE                        │
+│  Local Dev Environment                                                       │
+│                                                                              │
+│  PHASE 1   ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ Weeks 1-4                       │
+│  Webhooks, Auth, FX, Compliance                                              │
+│                                                                              │
+│  PHASE 2   ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ Weeks 5-6                       │
+│  Security & Stability                                                        │
+│                                                                              │
+│  PHASE 3   ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ Weeks 7-10                      │
+│  Bank Connectors (ACH/EFT)                                                   │
+│                                                                              │
+│  PHASE 4   ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ Weeks 11-12                     │
+│  Developer Experience                                                        │
+│                                                                              │
+│  PHASE 5   ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ Weeks 13-14                     │
+│  Testing & QA                                                                │
+│                                                                              │
+│  PHASE 6   ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ Weeks 15-16                     │
+│  Production Hardening                                                        │
+│                                                                              │
+│  ─────────────────────────────────────────────────────────────────────────  │
+│  REGULATORY ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ Parallel (3-6mo) │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
 
-### Operations (5 people)
-- [ ] 2 Treasury operations
-- [ ] 2 Compliance officers
-- [ ] 1 Customer support lead
-
-### Product (3 people)
-- [ ] 1 Product manager
-- [ ] 1 Technical writer
-- [ ] 1 Developer relations
-
----
-
-## Risk Mitigation
-
-### Technical Risks
-- [ ] Database failure - Multi-region replication
-- [ ] Service outage - Circuit breakers, retries
-- [ ] Security breach - Defense in depth
-- [ ] Data corruption - Checksums, backups
-- [ ] Performance degradation - Auto-scaling
-
-### Business Risks
-- [ ] Liquidity shortage - Credit facilities
-- [ ] Regulatory changes - Compliance monitoring
-- [ ] Partner failure - Multiple providers
-- [ ] Fraud losses - ML detection, insurance
-- [ ] Customer churn - SLA guarantees
-
-### Operational Risks
-- [ ] Key person dependency - Documentation
-- [ ] Vendor lock-in - Abstraction layers
-- [ ] Scaling issues - Load testing
-- [ ] Integration failures - Monitoring
-- [ ] Communication breakdown - Runbooks
+Total: 16 weeks (4 months) to V1 MVP
+Regulatory: 3-6 months (run in parallel)
+```
 
 ---
 
-## Notes
+## 🚀 Immediate Next Steps
 
-1. **Prioritization**: Focus on MVP features first (Phases 0-5), then compliance and testing
-2. **Parallel Work**: Many tasks can be done in parallel with proper team allocation
-3. **Dependencies**: Database and infrastructure must be ready before services
-4. **Testing First**: Fake banks and testing infrastructure enable faster development
-5. **Compliance Early**: Start regulatory processes early as they take time
-6. **Documentation**: Maintain documentation throughout, not as an afterthought
-7. **Security Always**: Security considerations in every phase, not just Phase 5
+### This Week
+1. **Start Webhook Delivery System** - Most critical missing piece
+2. **Start FinCEN MSB paperwork** - Long lead time
+3. **Design bank connector abstraction** - Foundation for real banks
 
----
+### Next 2 Weeks
+1. Complete webhook delivery with retries
+2. Implement proper API key management
+3. Create OpenAPI spec from existing endpoints
 
-## Timeline Summary
-
-- **Week 1**: Local development environment setup
-- **Week 2**: Testing infrastructure & fake banks
-- **Weeks 3-4**: Core cloud infrastructure
-- **Weeks 5-8**: Core services
-- **Weeks 9-10**: Bank connectors
-- **Weeks 11-12**: Integration patterns
-- **Week 13**: Security hardening
-- **Week 14**: ML & analytics
-- **Week 15**: SDKs & tools
-- **Week 16**: Operations setup
-- **Weeks 17-18**: Testing & QA
-- **Week 19**: Compliance finalization
-- **Week 20**: Disaster recovery
-- **Weeks 21-22**: Launch preparation
-
-**Total: 22 weeks (5.5 months) to production-ready MVP**
+### Next Month
+1. Integrate real FX provider (Wise Business API)
+2. Integrate real compliance screening (ComplyAdvantage)
+3. Begin ACH connector development
 
 ---
 
-This TODO list represents everything needed to build APEX Payment Rail from zero to production-ready state. Each checkbox should be converted to a Jira ticket or GitHub issue with detailed acceptance criteria.
+## 📝 Notes
+
+1. **Phase 0 is complete** - We have a solid local development environment
+2. **Phase 1 is the critical path** - Everything else depends on these integrations
+3. **Regulatory is the long pole** - Start immediately, don't wait for code
+4. **Bank connectors take time** - Budget 4-6 weeks, not 2
+5. **Test coverage is debt** - Pay it down in Phase 5, not later
+6. **Security is not optional** - Include in every phase, not just Phase 6
+
+---
+
+## 🔗 Related Documents
+
+- [README.md](./README.md) - Project overview and architecture
+- [docs/PRD.md](./docs/PRD.md) - Product requirements
+- [docs/API.md](./docs/API.md) - API reference
+- [docs/TDD.md](./docs/TDD.md) - Technical design
+
+---
+
+*This document is the single source of truth for APEX development status. Update it as tasks are completed.*

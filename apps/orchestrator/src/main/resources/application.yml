@@ -14,9 +14,20 @@ spring:
       idle-timeout: 600000
       max-lifetime: 1800000
 
+  # Flyway database migrations
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: 0
+    validate-on-migrate: true
+    clean-disabled: true  # Prevent accidental data loss
+    out-of-order: false
+
   jpa:
     hibernate:
-      ddl-auto: update
+      # Use 'validate' in production, 'update' for local dev only
+      ddl-auto: ${JPA_DDL_AUTO:validate}
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
