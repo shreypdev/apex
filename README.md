@@ -24,6 +24,164 @@ APEX is a modern payment rail designed to facilitate instant cross-border USD/CA
 - **🔒 Full Compliance** - Built-in KYC, AML, and sanctions screening
 - **📊 Real-time Tracking** - Complete visibility into transfer status and history
 - **🛡️ Saga Pattern** - Reliable distributed transactions with automatic compensation
+## 🎯 What is APEX?
+
+**APEX is a Payment Rail / Infrastructure Provider** (like Wise, CurrencyCloud, or Plaid) — NOT a consumer-facing service.
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                         PAYMENTS ECOSYSTEM                               │
+├─────────────────────────────────────────────────────────────────────────┤
+│                                                                          │
+│   END USERS          PLATFORMS              RAILS              BANKS    │
+│   (Consumers)        (Your Customers)       (APEX)             (Partners)│
+│                                                                          │
+│   👤 Alice      →    🏢 Fintech App    →    🛤️ APEX      →    🏦 Chase   │
+│   (sends $)          (uses APEX API)        (orchestrates)     (settles) │
+│                                                                          │
+│   👤 Bob        →    🏢 Payroll SaaS   →    🛤️ APEX      →    🏦 TD Bank │
+│   (receives $)       (uses APEX API)        (FX, compliance)   (settles) │
+│                                                                          │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+### APEX's Role
+
+| We ARE | We are NOT |
+|--------|------------|
+| B2B infrastructure | Consumer app |
+| API-first platform | Bank |
+| Payment orchestrator | Money transmitter (we partner with licensed entities) |
+| FX aggregator | Payment processor like Stripe |
+| Compliance layer | End-user interface |
+
+### Target Customers
+
+| Customer Type | Use Case | Example |
+|---------------|----------|---------|
+| **Fintechs** | Cross-border payments in their app | Remittance startups |
+| **Payroll Platforms** | Pay contractors in CAD | Remote.com, Deel |
+| **E-commerce** | Pay CAD suppliers | Shopify merchants |
+| **Marketplaces** | Cross-border payouts | Freelance platforms |
+| **Banks** | White-label FX corridor | Regional banks |
+
+## 💰 Real-World Transaction Flow
+
+Here's how a real USD→CAD transfer works through APEX:
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                    REAL TRANSACTION FLOW: $1000 USD → CAD                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+1️⃣ CUSTOMER INITIATES (Fintech App)
+   ┌─────────────────────────────────────────────────────────────┐
+   │  Fintech App (e.g., RemitNow) calls APEX API:               │
+   │                                                              │
+   │  POST /api/v1/transfers                                      │
+   │  {                                                           │
+   │    "source": { "account": "US-CHECKING-123", "amount": 1000 }│
+   │    "destination": { "account": "CA-CHECKING-456" }           │
+   │    "purpose": "payroll"                                      │
+   │  }                                                           │
+   └─────────────────────────────────────────────────────────────┘
+                                │
+                                ▼
+2️⃣ APEX ORCHESTRATOR (Our Brain)
+   ┌─────────────────────────────────────────────────────────────┐
+   │  Saga Orchestration:                                         │
+   │                                                              │
+   │  Step 1: Compliance Check                                    │
+   │          • KYC/KYB verification                              │
+   │          • Sanctions screening (OFAC, EU lists)              │
+   │          • Transaction limits & AML pattern detection        │
+   │                                                              │
+   │  Step 2: FX Quote                                            │
+   │          • Get rates from providers (Wise, CurrencyCloud)    │
+   │          • Lock rate for 30 seconds                          │
+   │          • Apply spread (our revenue)                        │
+   │          • $1000 USD = $1347.50 CAD (rate: 1.3475)          │
+   │                                                              │
+   │  Step 3: Treasury Reserve                                    │
+   │          • Reserve CAD from our liquidity pool               │
+   │          • Ensure we have funds to pay out                   │
+   │                                                              │
+   │  Step 4: Ledger Entry                                        │
+   │          • Double-entry accounting                           │
+   │          • Debit: Customer USD account                       │
+   │          • Credit: APEX USD pool → CAD pool → Destination   │
+   └─────────────────────────────────────────────────────────────┘
+                                │
+                                ▼
+3️⃣ SETTLEMENT (Real Bank Rails)
+   ┌─────────────────────────────────────────────────────────────┐
+   │  US LEG (Debit $1000 USD):                                  │
+   │  ┌─────────────┐    ACH/FedNow    ┌─────────────┐          │
+   │  │ Customer's  │ ───────────────► │ APEX's US   │          │
+   │  │ US Bank     │                  │ Partner Bank│          │
+   │  └─────────────┘                  └─────────────┘          │
+   │                                                              │
+   │  CA LEG (Credit $1347.50 CAD):                              │
+   │  ┌─────────────┐    EFT/Interac   ┌─────────────┐          │
+   │  │ APEX's CA   │ ───────────────► │ Recipient's │          │
+   │  │ Partner Bank│                  │ CA Bank     │          │
+   │  └─────────────┘                  └─────────────┘          │
+   └─────────────────────────────────────────────────────────────┘
+                                │
+                                ▼
+4️⃣ COMPLETION & WEBHOOK
+   ┌─────────────────────────────────────────────────────────────┐
+   │  POST webhook to Fintech App:                                │
+   │  {                                                           │
+   │    "transfer_id": "txn_abc123",                              │
+   │    "status": "completed",                                    │
+   │    "source_amount": 1000.00,                                 │
+   │    "destination_amount": 1347.50,                            │
+   │    "fx_rate": 1.3475,                                        │
+   │    "completed_at": "2025-12-25T15:30:00Z"                   │
+   │  }                                                           │
+   └─────────────────────────────────────────────────────────────┘
+```
+
+### Banking & Provider Network (Production)
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    APEX PARTNER NETWORK                          │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  🇺🇸 US PARTNER BANKS              🇨🇦 CA PARTNER BANKS         │
+│  ├── Wells Fargo (ACH)            ├── RBC (EFT origination)    │
+│  ├── JPMorgan (FedNow, Wire)      ├── TD Bank (Interac)        │
+│  └── Cross River (BaaS)           └── DC Bank (cross-border)   │
+│                                                                  │
+│  💱 FX PROVIDERS                   ✅ COMPLIANCE PROVIDERS       │
+│  ├── Wise (retail rates)          ├── Dow Jones (sanctions)    │
+│  ├── CurrencyCloud (wholesale)    ├── Refinitiv (AML)          │
+│  └── XE (backup/comparison)       └── Plaid (account verify)   │
+│                                                                  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+### Revenue Model
+
+| Revenue Stream | Description | Example |
+|----------------|-------------|---------|
+| **FX Spread** | Markup on mid-market rate (10-50 bps) | $2.50 on $1000 transfer |
+| **Transaction Fee** | Per-transfer fee | $0.50 - $2.50 per transfer |
+| **Platform Fee** | Monthly API access | $500 - $5000/month |
+| **Float Income** | Interest on pre-funded accounts | Treasury yield |
+
+### Current State vs Production
+
+| Component | Current (Dev) | Production |
+|-----------|---------------|------------|
+| **Banks** | Fake Bank simulators | Real bank APIs (Plaid, MX) |
+| **FX** | Hardcoded 1.35 rate | Wise/CurrencyCloud APIs |
+| **Compliance** | Mock screening | Dow Jones, Refinitiv |
+| **Settlement** | Instant (simulated) | ACH (1-3 days), FedNow (instant) |
+| **Licensing** | None | FinCEN MSB, State MTLs, FINTRAC |
+
 
 ## 🏗️ Architecture
 
