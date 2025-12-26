@@ -14,6 +14,8 @@ import java.util.UUID
 
 @Repository
 interface TransferRepository : JpaRepository<Transfer, UUID> {
+    fun findByTransferId(transferId: UUID): Transfer?
+    
     fun findByTransferIdAndParticipantId(transferId: UUID, participantId: UUID): Transfer?
 
     fun findByIdempotencyKey(idempotencyKey: String): Transfer?

@@ -20,6 +20,13 @@ spring:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
         format_sql: true
+    # Ensure data.sql runs after Hibernate creates tables
+    defer-datasource-initialization: true
+  
+  # Seed data for development (data.sql)
+  sql:
+    init:
+      mode: ${SQL_INIT_MODE:always}  # Set to 'never' in production
   
   data:
     redis:

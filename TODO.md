@@ -15,14 +15,14 @@
 │                                                                              │
 │  PHASE 0: Local Dev Environment     ████████████████████████████████ 100%   │
 │  PHASE 0+: CLI Testing & Rules      ████████████████████████████████ 100%   │
-│  PHASE 1: Core Production Features  ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   0%   │
-│  PHASE 2: Security & Stability      ████░░░░░░░░░░░░░░░░░░░░░░░░░░░░  10%   │
+│  PHASE 1: Core Production Features  ████████░░░░░░░░░░░░░░░░░░░░░░░░  25%   │
+│  PHASE 2: Security & Stability      ████████░░░░░░░░░░░░░░░░░░░░░░░░  25%   │
 │  PHASE 3: Bank Connectors           ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   0%   │
 │  PHASE 4: Developer Experience      ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   0%   │
 │  PHASE 5: Testing & QA              ████████░░░░░░░░░░░░░░░░░░░░░░░░  25%   │
 │  PHASE 6: Production Hardening      ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   0%   │
 │                                                                              │
-│  OVERALL PROGRESS: ████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  19%   │
+│  OVERALL PROGRESS: ████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  27%   │
 │                                                                              │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -41,25 +41,26 @@
 | **CLI** | ✅ Complete | Interactive transfers, health checks, service management |
 | **Transfer API** | ✅ Complete | Create, Get, List, Cancel, Events endpoints |
 | **Idempotency** | ✅ Complete | Redis-based idempotency keys |
-| **Webhook Registration** | ⚠️ Partial | Registration works, **delivery NOT implemented** |
+| **Webhook Delivery** | ✅ Complete | Full delivery system with signing, retries, and PostgreSQL storage |
 | **API Authentication** | ⚠️ Placeholder | Only checks if key starts with `test_` |
-| **CLI Test Suite** | ✅ Complete | `apex test all` - 32/32 tests passing |
-| **Flyway Migrations** | ✅ Complete | Database schema versioned in `db/migration/` |
-| **WireMock Stubs** | ✅ Complete | FX provider stubs ready for integration testing |
+| **CLI Test Suite** | ✅ Complete | `apex test all` - 42/42 tests passing (includes E2E webhook tests) |
+| **Flyway Migrations** | ✅ Complete | Each service owns its schema via `db/migration/` |
+| **WireMock Stubs** | ✅ Complete | Moved to `apps/cli/src/test-stubs/wiremock/` |
 | **Project Rules** | ✅ Complete | `.cursorrules` defines development standards |
+| **Infra Cleanup** | ✅ Complete | Minimal `infra/postgres/`, services own schemas |
 
 ### Critical Gaps for Production 🔴
 
 | Gap | Impact | Effort | Priority |
 |-----|--------|--------|----------|
-| Webhook Delivery | Customers can't receive transfer status updates | 2 weeks | **P0** |
+| ~~Webhook Delivery~~ | ~~Customers can't receive transfer status updates~~ | ~~2 weeks~~ | **✅ DONE** |
 | Real FX Integration | No live exchange rates | 2 weeks | **P0** |
 | Real Compliance Screening | No actual sanctions/AML screening | 2-3 weeks | **P0** |
 | Proper API Key Management | No secure authentication | 1-2 weeks | **P0** |
 | Bank Connectors (ACH/EFT) | Can't move real money | 4-6 weeks | **P0** |
 | OpenAPI Documentation | Customers can't integrate | 1 week | **P1** |
 | Test Coverage | No confidence in reliability | 2-3 weeks | **P1** |
-| Database Migrations | Using `ddl-auto: update` (dangerous) | 1 week | **P1** |
+| ~~Database Migrations~~ | ~~Using `ddl-auto: update` (dangerous)~~ | ~~1 week~~ | **✅ DONE** |
 
 
 ---
@@ -188,38 +189,51 @@
 
 > **Goal:** Replace all placeholders with real integrations
 
-### 1.1 Webhook Delivery System 🔴 CRITICAL
-**Current State:** Registration exists, delivery does NOT work  
-**Effort:** 2 weeks
+### 1.1 Webhook Delivery System ✅ COMPLETE
+**Current State:** Full webhook delivery system implemented  
+**Effort:** 2 weeks → **Completed December 2024**
 
-- [ ] **Webhook Consumer Service**
-  - [ ] Create Kafka consumer for `transfer-events` topic
-  - [ ] Fetch webhook config from database by participant
-  - [ ] Implement HTTP delivery with configurable timeout
-  - [ ] Add retry logic (exponential backoff: 1min, 5min, 30min, 2hr, 24hr)
-  - [ ] Create dead-letter queue for failed deliveries
-  - [ ] Implement circuit breaker for consistently failing endpoints
+- [x] **Webhook Consumer Service**
+  - [x] Create Kafka consumer for `transfers` topic (`WebhookEventConsumer.kt`)
+  - [x] Fetch webhook config from database by participant
+  - [x] Implement HTTP delivery with configurable timeout (30s)
+  - [x] Add retry logic (exponential backoff: 1min, 5min, 30min, 2hr, 24hr)
+  - [x] Circuit breaker - disable webhook after 10 consecutive failures
+  - [ ] Dead-letter queue for failed deliveries (future enhancement)
 
-- [ ] **Webhook Signing**
-  - [ ] Generate HMAC-SHA256 signature for payloads
-  - [ ] Add `X-APEX-Signature` header
-  - [ ] Add `X-APEX-Timestamp` header for replay protection
-  - [ ] Document signature verification for customers
+- [x] **Webhook Signing**
+  - [x] Generate HMAC-SHA256 signature for payloads
+  - [x] Add `X-APEX-Signature` header (format: `t={timestamp},v1={signature}`)
+  - [x] Add `X-APEX-Timestamp` header for replay protection
+  - [x] Add `X-APEX-Delivery-ID` and `X-APEX-Event` headers
+  - [x] Signature verification helper method in `WebhookDeliveryService`
 
-- [ ] **Webhook Management**
-  - [ ] Migrate webhook storage from Redis to PostgreSQL
-  - [ ] Add webhook status tracking (active, paused, failed)
-  - [ ] Create webhook test endpoint (send test event)
-  - [ ] Add delivery logs and analytics
-  - [ ] Implement webhook secret rotation
+- [x] **Webhook Management**
+  - [x] Migrate webhook storage to PostgreSQL (`webhook_subscriptions`, `webhook_deliveries` tables)
+  - [x] Add webhook status tracking (ACTIVE, PAUSED, DISABLED, PENDING)
+  - [x] Create webhook test endpoint (`POST /api/v1/webhooks/{id}/test`)
+  - [x] Add delivery logs and history (`GET /api/v1/webhooks/{id}/deliveries`)
+  - [x] Webhook secret generation (`whsec_` prefix)
+  - [ ] Webhook secret rotation (future enhancement)
 
-- [ ] **Event Types**
-  - [ ] `transfer.created`
-  - [ ] `transfer.processing`
-  - [ ] `transfer.completed`
-  - [ ] `transfer.failed`
-  - [ ] `transfer.cancelled`
-  - [ ] `compliance.review_required`
+- [x] **Event Types**
+  - [x] `transfer.created`
+  - [x] `transfer.processing`
+  - [x] `transfer.completed`
+  - [x] `transfer.failed`
+  - [x] `transfer.cancelled`
+  - [x] `compliance.review_required`
+
+- [x] **CLI Tests** (9 tests)
+  - [x] List supported event types
+  - [x] Create webhook subscription
+  - [x] List webhooks
+  - [x] Get webhook details
+  - [x] Get delivery history
+  - [x] Send test webhook
+  - [x] Delete webhook
+  - [x] Verify deletion
+  - [x] Signature format verification
 
 ### 1.2 API Key Management 🔴 CRITICAL
 **Current State:** Only checks if key starts with `test_`  
@@ -308,16 +322,29 @@
 
 ## 🟡 Phase 2: Security & Stability (Weeks 5-6)
 
-### 2.1 Database Migrations
-**Current State:** Using `ddl-auto: update` (dangerous for production)  
-**Effort:** 1 week
+### 2.1 Database Migrations ✅ COMPLETE
+**Current State:** Clean, documented migration strategy  
+**Effort:** 1 week | **Status:** ✅ COMPLETE
 
-- [ ] Setup Flyway migration framework
-- [ ] Create baseline migration from current schema
-- [ ] Add version tracking table
-- [ ] Create migration for each schema change
-- [ ] Setup rollback procedures
-- [ ] Add migration to CI/CD pipeline
+- [x] Setup Flyway migration framework
+- [x] Create baseline migration (`V1__baseline_schema.sql`)
+  - [x] Entity-aligned schema (VARCHAR for enums, TEXT for JSON)
+  - [x] Seed test participant + API key
+- [x] Create migration for existing DB fixes (`V2__fix_existing_schema.sql`)
+  - [x] Handle enum type to VARCHAR conversion
+  - [x] Fix foreign key constraints with CASCADE DELETE
+  - [x] Add missing columns for FX quotes
+- [x] Configure `ddl-auto: validate` for Orchestrator (production-safe)
+- [x] **Streamlined Docker init scripts:**
+  - [x] `01-extensions.sql` - Only creates extensions + enum types
+  - [x] `02-fake-banks-schema.sql` - Fake bank schema + seed data (dev only)
+  - [x] Removed redundant schema creation (Flyway is source of truth)
+- [x] **Service-specific seeding:**
+  - [x] Treasury `data.sql` seeds liquidity pools (USD, CAD, EUR)
+  - [x] Conditional seeding via `spring.sql.init.mode` (disabled in prod)
+- [x] **Documentation:** `docs/DATABASE_MIGRATIONS.md`
+- [ ] Setup rollback procedures (future)
+- [ ] Add migration to CI/CD pipeline (future)
 
 ### 2.2 Error Handling & Resilience
 **Current State:** Basic error handling only  

@@ -306,11 +306,17 @@ class TransferService(
 // Placeholder services - would be separate microservices in production
 @Service
 class ParticipantService {
+    // Test participant ID - matches the seeded participant in V1__baseline_schema.sql
+    companion object {
+        val TEST_PARTICIPANT_ID: UUID = UUID.fromString("00000000-0000-0000-0000-000000000001")
+    }
+    
     fun validateApiKey(apiKey: String): Participant? {
         // In production, this would validate against database
+        // For now, accept any key starting with "test_" and use the seeded participant
         return if (apiKey.startsWith("test_")) {
             Participant(
-                id = UUID.randomUUID(),
+                id = TEST_PARTICIPANT_ID,
                 name = "Test Participant",
                 dailyLimit = BigDecimal("1000000"),
                 transactionLimit = BigDecimal("100000")

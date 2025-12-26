@@ -13,12 +13,23 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: update
+      # Fake banks use ddl-auto since they're dev-only (not in production)
+      ddl-auto: ${JPA_DDL_AUTO:update}
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
         show_sql: false
         format_sql: true
+    defer-datasource-initialization: true
+
+  # Disable Flyway (not needed for dev-only fake banks)
+  flyway:
+    enabled: false
+
+  # Seeding: Only in dev/docker (data.sql runs after Hibernate creates schema)
+  sql:
+    init:
+      mode: ${SQL_INIT_MODE:always}
 
   data:
     redis:

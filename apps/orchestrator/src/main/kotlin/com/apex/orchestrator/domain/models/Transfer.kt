@@ -80,8 +80,8 @@ data class Transfer(
     @Column(name = "failure_reason")
     var failureReason: String? = null,
 
-    @Column(name = "metadata", columnDefinition = "jsonb")
-    val metadata: String? = null,
+    @Column(name = "metadata")
+    val metadata: String? = null, // Stored as TEXT, contains JSON
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -165,8 +165,8 @@ data class SagaStep(
     @Column(name = "retry_count")
     var retryCount: Int = 0,
 
-    @Column(name = "compensation_data", columnDefinition = "jsonb")
-    val compensationData: String? = null
+    @Column(name = "compensation_data")
+    val compensationData: String? = null // Stored as TEXT, contains JSON
 )
 
 enum class SagaStepStatus {

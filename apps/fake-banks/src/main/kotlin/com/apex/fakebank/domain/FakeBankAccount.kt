@@ -24,27 +24,27 @@ data class FakeBankAccount(
     @Column(name = "balance_cents", nullable = false)
     var balanceCents: Long = 0,
 
-    @Column(name = "currency", nullable = false, columnDefinition = "currency_code")
+    @Column(name = "currency", nullable = false, length = 3)
     @Enumerated(EnumType.STRING)
     val currency: CurrencyCode,
 
-    @Column(name = "country", nullable = false, columnDefinition = "country_code")
+    @Column(name = "country", nullable = false, length = 3)
     @Enumerated(EnumType.STRING)
     val country: CountryCode,
 
     @Column(name = "bank_name")
     val bankName: String? = null,
 
-    @Column(name = "account_status")
+    @Column(name = "account_status", nullable = false)
     val accountStatus: String = "active",
 
-    @Column(name = "behavior")
+    @Column(name = "behavior", nullable = false)
     val behavior: String = "normal",
 
-    @Column(name = "return_probability")
+    @Column(name = "return_probability", nullable = false)
     val returnProbability: BigDecimal = BigDecimal.ZERO,
 
-    @Column(name = "processing_delay_ms")
+    @Column(name = "processing_delay_ms", nullable = false)
     val processingDelayMs: Int = 0,
 
     @Column(name = "created_at")

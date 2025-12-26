@@ -11,7 +11,8 @@ import java.util.UUID
 
 @Repository
 interface AccountRepository : JpaRepository<FakeBankAccount, UUID> {
-    @Query(value = "SELECT * FROM fake_bank_accounts WHERE account_number = :accountNumber AND routing_number = :routingNumber AND country = CAST(:country AS country_code)", nativeQuery = true)
+    // Use simple string comparison (VARCHAR columns, no enum casts)
+    @Query(value = "SELECT * FROM fake_bank_accounts WHERE account_number = :accountNumber AND routing_number = :routingNumber AND country = :country", nativeQuery = true)
     fun findByAccountNumberAndRoutingNumberAndCountry(
         accountNumber: String,
         routingNumber: String,
@@ -25,6 +26,6 @@ interface AccountRepository : JpaRepository<FakeBankAccount, UUID> {
     @Query("UPDATE FakeBankAccount a SET a.balanceCents = :newBalance WHERE a.accountNumber = :accountNumber")
     fun updateBalance(accountNumber: String, newBalance: Long): Int
 
-    @Query(value = "SELECT * FROM fake_bank_accounts WHERE country = CAST(:country AS country_code)", nativeQuery = true)
+    @Query(value = "SELECT * FROM fake_bank_accounts WHERE country = :country", nativeQuery = true)
     fun findByCountry(country: String): List<FakeBankAccount>
 }

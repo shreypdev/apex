@@ -24,6 +24,12 @@ spring:
     clean-disabled: true  # Prevent accidental data loss
     out-of-order: false
 
+  # Seeding: data.sql runs after Flyway migrations
+  # Set SQL_INIT_MODE=never in production
+  sql:
+    init:
+      mode: ${SQL_INIT_MODE:always}
+
   jpa:
     hibernate:
       # Use 'validate' in production, 'update' for local dev only
