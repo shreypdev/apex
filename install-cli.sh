@@ -1,11 +1,17 @@
 #!/bin/bash
+# Install APEX CLI
 
-# Install APEX CLI globally
-echo "🚀 Installing APEX CLI..."
+set -e
 
-cd scripts
+cd "$(dirname "$0")/apps/cli"
 npm install
+npm run build
 npm link
 
+echo ""
 echo "✅ APEX CLI installed successfully!"
-echo "Run 'apex --help' to get started"
+echo ""
+echo "Try these commands:"
+echo "  apex health       - Check service health"
+echo "  apex test transfer - Run transfer test"
+echo "  apex help         - Show all commands"

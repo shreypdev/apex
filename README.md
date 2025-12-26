@@ -1,469 +1,548 @@
 # APEX Payment Rail
 
-A modern, microservices-based payment infrastructure for instant cross-border USD/CAD transfers.
+<div align="center">
 
-## 🚀 Quick Start
+![APEX Logo](https://img.shields.io/badge/APEX-Payment%20Rail-blue?style=for-the-badge)
+[![License](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE)
+[![Kotlin](https://img.shields.io/badge/Kotlin-1.9.10-purple.svg?style=for-the-badge)](https://kotlinlang.org/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.1.5-brightgreen.svg?style=for-the-badge)](https://spring.io/projects/spring-boot)
 
-### Prerequisites
+**Instant, low-cost cross-border payments for USD ↔ CAD transfers**
 
-- **Docker Desktop** (4.0+)
-- **Node.js** (18+) - For APEX CLI
-- **Task** (task runner) - Install with: `brew install go-task`
-- **jq** (JSON processor, optional) - Install with: `brew install jq`
-- **AWS CLI** (optional, for LocalStack) - Install with: `brew install awscli`
+[Getting Started](#-quick-start) • [Architecture](#-architecture) • [API Reference](#-api-reference) • [Development](#-development)
 
-### Setup
+</div>
 
-1. **Clone the repository**
-   ```bash
-   git clone <repository-url>
-   cd apex
-   ```
+---
 
-2. **Install APEX CLI**
-   ```bash
-   cd scripts && npm install && npm link
-   ```
-   Now you can use the `apex` command globally.
+## 📖 Overview
 
-3. **Setup development environment**
-   ```bash
-   apex setup
-   ```
-   This will check prerequisites, start all services, and verify health.
+APEX is a modern payment rail designed to facilitate instant cross-border USD/CAD transfers. Built with a microservices architecture, it provides:
 
-4. **Run tests to verify setup**
-   ```bash
-   apex test transfer
-   ```
-
-## 📋 Available Commands
-
-### APEX CLI Commands
-
-The APEX CLI provides a user-friendly interface for managing the payment rail:
-
-```bash
-apex --help                    # Show all commands
-apex setup                     # Setup development environment
-apex health                    # Check service health
-apex health --watch            # Monitor services continuously
-apex test transfer             # Run end-to-end transfer test
-apex services list             # List all services
-apex services up               # Start all services
-apex services down             # Stop all services
-apex services logs [service]   # View service logs
-apex db connect                # Connect to database
-apex db migrate                # Run migrations
-apex db seed                   # Seed test data
-```
-
-### Task Commands (Advanced)
-
-For lower-level operations, you can still use Task commands:
-
-```bash
-task --list          # See all available tasks
-task up              # Start all services
-task down            # Stop all services
-task build           # Build all services
-task test            # Run all tests
-task clean           # Clean everything
-```
-
-## ✨ Features
-
-- **Instant Transfers**: Sub-10 second cross-border payments
-- **Multi-Currency**: USD/CAD support with transparent FX
-- **Institution Ready**: Built for banks, fintechs, and platforms
-- **Compliance Built-in**: KYB, AML, and sanctions screening
-- **99.95% Uptime**: High availability architecture
-- **Developer Friendly**: SDKs in multiple languages
+- **⚡ Instant Transfers** - Real-time cross-border payments between US and Canadian banks
+- **💱 Competitive FX** - Market-rate currency conversion with transparent spreads
+- **🔒 Full Compliance** - Built-in KYC, AML, and sanctions screening
+- **📊 Real-time Tracking** - Complete visibility into transfer status and history
+- **🛡️ Saga Pattern** - Reliable distributed transactions with automatic compensation
 
 ## 🏗️ Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                        External Clients                      │
-│   Banks (ISO 20022) │ Fintechs (REST) │ Platforms (SDKs)   │
-└─────────────────────────────────────────────────────────────┘
-                                │
-┌─────────────────────────────────────────────────────────────┐
-│                      API Gateway (Kong)                      │
-└─────────────────────────────────────────────────────────────┘
-                                │
-┌─────────────────────────────────────────────────────────────┐
-│                       Core Services                          │
-│  Payment Orchestrator │ Ledger │ Treasury │ FX │ Compliance │
-└─────────────────────────────────────────────────────────────┘
-                                │
-┌─────────────────────────────────────────────────────────────┐
-│                     Data Layer                               │
-│    PostgreSQL │ Redis │ Kafka │ Prometheus │ Jaeger         │
-└─────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                              API Gateway (Kong)                              │
+│                         Rate Limiting • Auth • Routing                       │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                       │
+                                       ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         Payment Orchestrator (8090)                          │
+│           Saga Coordinator • Transfer Lifecycle • Event Publishing          │
+└─────────────────────────────────────────────────────────────────────────────┘
+            │              │              │              │
+            ▼              ▼              ▼              ▼
+    ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐
+    │   Ledger     │ │   Treasury   │ │      FX      │ │  Compliance  │
+    │   (8091)     │ │   (8092)     │ │   (8093)     │ │    (8094)    │
+    │              │ │              │ │              │ │              │
+    │ • Accounts   │ │ • Liquidity  │ │ • Quotes     │ │ • KYC/KYB    │
+    │ • Balances   │ │ • Pools      │ │ • Rates      │ │ • Sanctions  │
+    │ • Entries    │ │ • Reserves   │ │ • Lock       │ │ • AML        │
+    └──────────────┘ └──────────────┘ └──────────────┘ └──────────────┘
+            │                                                │
+            ▼                                                ▼
+    ┌──────────────────────────────────────────────────────────────────┐
+    │                      Bank Connectors Layer                        │
+    │           US Banks (ACH/FedNow) ◄──────► CA Banks (EFT/Interac)  │
+    └──────────────────────────────────────────────────────────────────┘
+            │                                                │
+            ▼                                                ▼
+    ┌──────────────┐                                ┌──────────────┐
+    │ Fake Bank US │                                │ Fake Bank CA │
+    │   (8181)     │                                │    (8182)    │
+    │ Chase Sim    │                                │  TD Sim      │
+    └──────────────┘                                └──────────────┘
 ```
+
+### Core Services
+
+| Service | Port | Description |
+|---------|------|-------------|
+| **Payment Orchestrator** | 8090 | Main coordination service using saga pattern |
+| **Ledger Service** | 8091 | Double-entry accounting, balances, audit trail |
+| **Treasury Service** | 8092 | Liquidity pool management, reservations |
+| **FX Service** | 8093 | Currency quotes, rate locking, spread calculation |
+| **Compliance Service** | 8094 | KYC/KYB, sanctions screening, transaction monitoring |
+| **Fake Bank US** | 8181 | US bank simulator (Chase) for testing |
+| **Fake Bank CA** | 8182 | Canadian bank simulator (TD) for testing |
+
+### Infrastructure
+
+| Component | Port | Purpose |
+|-----------|------|---------|
+| PostgreSQL | 5432 | Primary database |
+| Redis | 6379 | Caching, sessions, idempotency |
+| Kafka | 9092 | Event streaming |
+| Kong | 8000/8001 | API Gateway |
+| Prometheus | 9090 | Metrics collection |
+| Grafana | 3000 | Dashboards |
+| Jaeger | 16686 | Distributed tracing |
 
 ## 🚀 Quick Start
 
 ### Prerequisites
 
-- Docker Desktop 4.0+ with 8GB RAM allocated
-- Docker Compose 2.0+
-- Make (optional but recommended)
-- 20GB free disk space
+- Docker & Docker Compose
+- Node.js 18+ (for CLI)
+- (Optional) Task runner: `brew install go-task`
 
-### One-Command Setup
+### 1. Start Infrastructure & Services
 
 ```bash
 # Clone the repository
-git clone https://github.com/apex/payment-rail.git
+git clone <repo-url>
 cd apex
 
-# Start everything with one command
-make dev
+# Start all services
+docker compose up -d
+
+# Or start only what you need for testing
+docker compose up -d postgres redis fake-bank-us fake-bank-ca
 ```
 
-This will:
-1. Start all infrastructure services
-2. Initialize the database with schema and test data
-3. Create Kafka topics
-4. Setup LocalStack AWS resources
-5. Start monitoring stack
-
-**That's it!** Your local APEX environment is ready at:
-- API Gateway: http://localhost:8000
-- Admin Tools: See [Service URLs](#service-urls)
-
-## 📖 Development Setup
-
-### Step-by-Step Installation
-
-1. **Clone and Navigate**
-   ```bash
-   git clone https://github.com/apex/payment-rail.git
-   cd apex
-   ```
-
-2. **Start Infrastructure**
-   ```bash
-   # Using Make (recommended)
-   make up
-
-   # OR using Docker Compose directly
-   docker compose up -d
-   ```
-
-3. **Verify Health**
-   ```bash
-   make health
-   ```
-
-4. **Initialize Resources**
-   ```bash
-   # Create Kafka topics
-   make create-topics
-
-   # Initialize AWS resources (LocalStack)
-   make init-aws
-   ```
-
-### Service URLs
-
-| Service | URL | Credentials |
-|---------|-----|-------------|
-| **API Gateway** | http://localhost:8000 | - |
-| **Kong Admin** | http://localhost:8001 | - |
-| **PostgreSQL** | localhost:5432 | apex_user / apex_password |
-| **PgAdmin** | http://localhost:5050 | admin@apex.com / apex_admin |
-| **Redis** | localhost:6379 | apex_redis_password |
-| **RedisInsight** | http://localhost:8089 | - |
-| **Kafka** | localhost:9092 | - |
-| **Kafka UI** | http://localhost:8090 | - |
-| **Grafana** | http://localhost:3000 | admin / apex_admin |
-| **Prometheus** | http://localhost:9090 | - |
-| **Jaeger** | http://localhost:16686 | - |
-| **MailHog** | http://localhost:8025 | - |
-| **LocalStack** | http://localhost:4566 | - |
-| **WireMock** | http://localhost:8080 | - |
-| **Fake US Bank** | http://localhost:8181 | - |
-| **Fake CA Bank** | http://localhost:8182 | - |
-
-### Common Commands
+### 2. Install the CLI
 
 ```bash
-# Infrastructure Management
-make up              # Start all services
-make down            # Stop all services
-make restart         # Restart all services
-make clean           # Stop and remove all data
-make status          # Show service status
-make logs            # Tail all logs
-make health          # Health check all services
-
-# Database Management
-make db-reset        # Reset database to initial state
-make db-backup       # Backup database
-make db-restore      # Restore from latest backup
-make db-shell        # Open PostgreSQL shell
-make db-gui          # Open PgAdmin
-
-# Service Access
-make redis-cli       # Open Redis CLI
-make redis-gui       # Open RedisInsight
-make kafka-ui        # Open Kafka UI
-make grafana         # Open Grafana
-make jaeger          # Open Jaeger
-make mailhog         # Open MailHog
-
-# Development
-make dev             # Full development setup
-make test            # Run tests
-make lint            # Run linters
-make build           # Build services
+cd apps/cli
+npm install
+npm run build
+npm link
 ```
 
-## 🏢 Services Overview
+Now `apex` command is available globally.
 
-### Core Services (Implemented)
+### 3. Run Your First Transfer
 
-1. **Payment Orchestrator** ✅
-   - Manages transfer lifecycle with saga pattern
-   - Idempotency support
-   - Async processing with compensation
-   - Port: 8090
+```bash
+# Interactive transfer - choose accounts, enter amount
+apex transfer
 
-2. **Ledger Service** ✅
-   - Double-entry accounting with cryptographic checksums
-   - Immutable audit trail
-   - Balance management
-   - Port: 8091
+# Automated test transfer
+apex test transfer
 
-3. **Treasury Service** 🚧
-   - Liquidity pool management
-   - Automated rebalancing
-   - Risk assessment
-   - Port: 8092
+# Or with custom amount
+apex test transfer -a 500 -v
+```
 
-4. **FX Service** 🚧
-   - Real-time rate aggregation
-   - Quote generation
-   - P&L tracking
-   - Port: 8093
+### 4. Check Service Health
 
-5. **Compliance Service** 🚧
-   - KYB/AML screening
-   - Sanctions checking
-   - Risk scoring
-   - Port: 8094
+```bash
+# Check all services
+apex health
 
-### Infrastructure Services
+# Check individual service
+curl http://localhost:8181/api/v1/health
+```
 
-- **PostgreSQL**: Primary database
-- **Redis**: Caching and sessions
-- **Kafka**: Event streaming
-- **Kong**: API Gateway
-- **Prometheus + Grafana**: Monitoring
-- **Jaeger**: Distributed tracing
+## 💻 Development
 
-### Test Infrastructure
+### Project Structure
 
-- **Fake Banks**: Simulated US and Canadian banks
-- **WireMock**: Mock external APIs
-- **LocalStack**: AWS services locally
-- **MailHog**: Email testing
+```
+apex/
+├── apps/                           # Microservices
+│   ├── orchestrator/               # Payment orchestrator (Kotlin)
+│   ├── ledger/                     # Ledger service (Kotlin)
+│   ├── treasury/                   # Treasury service (Kotlin)
+│   ├── fx/                         # FX service (Kotlin)
+│   ├── compliance/                 # Compliance service (Kotlin)
+│   ├── fake-banks/                 # Bank simulators (Kotlin)
+│   └── cli/                        # Command-line tool (TypeScript)
+│
+├── infra/                          # Infrastructure configs
+│   ├── postgres/                   # Database schema & seeds
+│   ├── monitoring/                 # Prometheus, Grafana configs
+│   ├── kafka/                      # Kafka topic configs
+│   └── localstack/                 # AWS local mocks
+│
+├── docs/                           # Documentation
+│   ├── API.md                      # API reference
+│   └── PRD.md                      # Product requirements
+│
+├── docker-compose.yml              # Service orchestration
+├── Taskfile.yml                    # Development tasks
+└── README.md
+```
 
-## 🧪 Testing
+### Tech Stack
 
-### Test Data
+| Layer | Technology |
+|-------|------------|
+| **Language** | Kotlin 1.9 |
+| **Framework** | Spring Boot 3.1 |
+| **Database** | PostgreSQL 15 |
+| **Cache** | Redis 7 |
+| **Messaging** | Apache Kafka |
+| **API Gateway** | Kong 3.4 |
+| **Monitoring** | Prometheus + Grafana |
+| **Tracing** | Jaeger |
+| **CLI** | TypeScript + Commander.js |
 
-The system comes pre-seeded with:
-- 15 test institutions (banks, fintechs, platforms)
-- 100+ test bank accounts (US and Canadian)
-- Pre-funded liquidity pools
-- Various account behaviors (normal, NSF, slow, etc.)
+### Development Commands
 
-### Test Accounts
+```bash
+# Using Task runner
+task up              # Start all services
+task down            # Stop all services
+task logs            # View logs
+task db:reset        # Reset database
+task test            # Run all tests
+task test:transfer   # Run transfer test
 
-**US Bank Accounts (Chase)**
-- Normal: `1234567890` (routing: `021000021`)
-- NSF Test: `9999990001`
-- Slow Processing: `9999990002`
-- Random Returns: `9999990003`
+# Using Docker directly
+docker compose up -d
+docker compose logs -f
+docker compose down -v
+```
 
-**Canadian Bank Accounts (TD)**
-- Normal: `8765432100` (routing: `00012345`)
-- NSF Test: `9999990101`
-- Slow Processing: `9999990102`
+## 🖥️ CLI Reference
+
+The APEX CLI provides commands for managing the payment rail system.
+
+### Installation
+
+```bash
+cd apps/cli
+npm install
+npm run build
+npm link          # Makes 'apex' command available globally
+```
+
+### Commands Overview
+
+| Command | Description |
+|---------|-------------|
+| `apex setup` | Setup development environment (checks prerequisites, starts services) |
+| `apex health` | Check health status of all services |
+| `apex transfer` | **Interactive cross-border transfer** (select accounts, enter amount) |
+| `apex transfer quick` | Quick transfer with CLI parameters |
+| `apex services <cmd>` | Manage services (up, down, restart, logs, list, build) |
+| `apex db <cmd>` | Database operations (connect, migrate, seed, reset, backup) |
+| `apex test <cmd>` | Run tests (transfer, health) |
+| `apex help` | Interactive help system |
+
+### Service Management
+
+```bash
+# Start/Stop services
+apex services up              # Start all services
+apex services up --build      # Build and start services
+apex services down            # Stop all services
+apex services restart         # Restart all services
+apex services restart ledger  # Restart specific service
+
+# View service information
+apex services list            # List all services with ports
+apex services logs            # View logs for all services
+apex services logs -f         # Follow log output
+apex services logs ledger     # Logs for specific service
+
+# Build services
+apex services build           # Build all services
+apex services build --no-cache # Build without cache
+```
+
+### Database Operations
+
+```bash
+# Connect to database
+apex db connect                        # Connect to default database
+apex db connect -d apex_ledger         # Connect to specific database
+
+# Database management
+apex db info                           # Show database information
+apex db migrate                        # Run all migrations
+apex db seed                           # Seed with test data
+apex db reset                          # Reset database (with confirmation)
+apex db reset -f                       # Reset without confirmation
+
+# Backup and restore
+apex db backup                         # Backup all databases
+apex db backup -d apex_orchestrator    # Backup specific database
+apex db restore backup.sql             # Restore from backup
+
+# Execute SQL
+apex db exec "SELECT * FROM transfers LIMIT 5"
+apex db exec "SELECT * FROM accounts" -d apex_ledger
+```
+
+### Health Checks
+
+```bash
+apex health            # Check all services
+apex health -v         # Verbose output
+```
+
+### Interactive Transfer 💸
+
+The CLI includes an interactive transfer feature for testing cross-border payments:
+
+```bash
+apex transfer
+```
+
+This launches an interactive wizard that:
+1. **Fetches all accounts** from US and CA banks
+2. **Displays accounts** with balances, bank names, and account holders
+3. **Lets you select** source (debit) and destination (credit) accounts
+4. **Prompts for amount** with validation against available balance
+5. **Shows transfer summary** including FX conversion preview
+6. **Executes the transfer** with real-time progress
+7. **Displays updated balances** after completion
+
+**Example Flow:**
+```
+💸 APEX Interactive Transfer
+
+✔ Found 48 US accounts and 45 CA accounts
+
+? Select SOURCE account (debit from):
+❯ 🇺🇸 John Smith (Chase) - USD $93,850.00
+  🇺🇸 Jane Doe (Chase) - USD $50,000.00
+  🇨🇦 Michael Brown (TD Bank) - CAD $85,000.00
+  ...
+
+? Select DESTINATION account (credit to):
+  🇺🇸 Jane Doe (Chase) - USD $50,000.00
+❯ 🇨🇦 Michael Brown (TD Bank) - CAD $85,000.00
+  ...
+
+? Enter amount to transfer (USD): 1000.00
+
+📋 Transfer Summary
+From: 🇺🇸 John Smith - Chase - $93,850.00 USD
+To:   🇨🇦 Michael Brown - TD Bank - $85,000.00 CAD
+Amount: $1,000.00 USD → $1,350.00 CAD (Rate: 1.35)
+
+? Proceed with this transfer? Yes
+
+✔ Debited USD $1000.00 from John Smith
+✔ Credited CAD $1350.00 to Michael Brown
+
+✅ Transfer Completed Successfully!
+```
+
+**Quick Transfer (Non-Interactive):**
+```bash
+# Transfer with parameters directly
+apex transfer quick \
+  --from 1234567890 \
+  --to 8765432100 \
+  --amount 500 \
+  --from-bank us \
+  --to-bank ca
+```
 
 ### Running Tests
 
 ```bash
-# Unit tests
-make test
+# Transfer test (automated)
+apex test transfer               # Run end-to-end transfer test
+apex test transfer -a 500        # Test with custom amount ($500)
+apex test transfer -v            # Verbose mode
+apex test transfer --skip-verification  # Skip account verification
 
-# Integration tests (requires services running)
-./gradlew integrationTest
-
-# Load tests
-./gradlew gatling
+# Health test
+apex test health                 # Run health checks as a test
 ```
 
-## 📚 API Documentation
+### Environment Setup
 
-### Authentication
-
-The API supports multiple authentication methods:
-
-1. **API Keys** (for platforms)
-   ```bash
-   curl -H "X-API-Key: your_api_key" http://localhost:8000/v1/transfers
-   ```
-
-2. **OAuth2** (for fintechs)
-   ```bash
-   curl -H "Authorization: Bearer your_token" http://localhost:8000/v1/transfers
-   ```
-
-3. **mTLS** (for banks)
-   ```bash
-   curl --cert client.crt --key client.key https://localhost:8443/v1/transfers
-   ```
-
-### Quick Examples
-
-**Create a Quote**
 ```bash
-curl -X POST http://localhost:8000/v1/quotes \
-  -H "X-API-Key: test_api_key" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "from_currency": "USD",
-    "to_currency": "CAD",
-    "amount": "1000.00"
-  }'
+apex setup                 # Full setup (checks prerequisites, starts services)
+apex setup --skip-checks   # Skip prerequisite checks
 ```
 
-**Create a Transfer**
+### Building Services
+
 ```bash
-curl -X POST http://localhost:8000/v1/transfers \
-  -H "X-API-Key: test_api_key" \
+# Build a specific service
+cd apps/ledger
+./gradlew bootJar
+
+# Build all services via Docker
+docker compose build
+
+# Rebuild a specific service
+docker compose build ledger-service
+```
+
+## 📡 API Reference
+
+### Create Transfer
+
+```bash
+curl -X POST http://localhost:8090/api/v1/transfers \
   -H "Content-Type: application/json" \
-  -H "Idempotency-Key: unique_key_123" \
+  -H "X-API-Key: your-api-key" \
+  -H "Idempotency-Key: unique-key-123" \
   -d '{
-    "quote_id": "quote_123",
-    "source": {
-      "type": "bank_account",
-      "routing": "021000021",
-      "account": "1234567890"
+    "source_account": {
+      "routing_number": "021000021",
+      "account_number": "1234567890",
+      "country": "US"
     },
-    "destination": {
-      "type": "bank_account",
-      "routing": "00012345",
-      "account": "8765432100"
-    }
+    "destination_account": {
+      "routing_number": "00012345",
+      "account_number": "8765432100",
+      "country": "CA"
+    },
+    "amount": "1000.00",
+    "source_currency": "USD",
+    "destination_currency": "CAD",
+    "reference": "Invoice-12345"
   }'
 ```
 
-## 🔧 Troubleshooting
+### Get FX Quote
 
-### Common Issues
-
-1. **Services not starting**
-   ```bash
-   # Check Docker resources
-   docker system df
-
-   # Clean up and retry
-   make clean
-   make dev
-   ```
-
-2. **Database connection issues**
-   ```bash
-   # Test connection
-   make test-connection
-
-   # Reset database
-   make db-reset
-   ```
-
-3. **Port conflicts**
-   ```bash
-   # Check what's using ports
-   lsof -i :5432  # PostgreSQL
-   lsof -i :6379  # Redis
-   lsof -i :9092  # Kafka
-   ```
-
-4. **Low memory**
-   - Increase Docker Desktop memory to 8GB
-   - Settings → Resources → Memory
-
-### Getting Help
-
-- Check logs: `make logs` or `make logs-service SERVICE=postgres`
-- Health check: `make health`
-- Debug info: `make debug`
-
-## 📦 Project Structure
-
-```
-apex/
-├── docker compose.yml       # All infrastructure services
-├── Makefile                # Developer commands
-├── README.md              # This file
-├── TODO.md                # Development roadmap
-├── infrastructure/        # Infrastructure configuration
-│   ├── database/         # Database schemas and seeds
-│   ├── monitoring/       # Prometheus/Grafana configs
-│   ├── localstack/       # LocalStack initialization
-│   └── wiremock/        # Mock API mappings
-├── services/            # Microservices
-│   ├── payment-orchestrator/
-│   ├── ledger-service/
-│   ├── treasury-service/
-│   ├── fx-service/
-│   ├── compliance-service/
-│   └── fake-banks/     # Test bank simulators
-├── scripts/            # Helper scripts
-│   ├── wait-for-healthy.sh
-│   ├── health-check.sh
-│   └── init-localstack.sh
-└── docs/              # Documentation
-    ├── API.md         # API specification
-    ├── TDD.md         # Technical design
-    └── PRD.md         # Product requirements
+```bash
+curl -X POST http://localhost:8093/api/v1/quotes \
+  -H "Content-Type: application/json" \
+  -d '{
+    "source_currency": "USD",
+    "destination_currency": "CAD",
+    "amount": 1000.00,
+    "amount_type": "source"
+  }'
 ```
 
-## 🤝 Contributing
+### Check Balance
 
-We welcome contributions! Please see our [Contributing Guide](CONTRIBUTING.md) for details.
+```bash
+curl -X GET http://localhost:8091/api/v1/accounts/{accountId}/balance?currency=USD
+```
 
-### Development Workflow
+### Compliance Check
 
-1. Start local environment: `make dev`
-2. Make your changes
-3. Run tests: `make test`
-4. Check linting: `make lint`
-5. Submit PR
+```bash
+curl -X POST http://localhost:8094/api/v1/checks \
+  -H "Content-Type: application/json" \
+  -d '{
+    "transfer_id": "uuid-here",
+    "sender_name": "John Doe",
+    "sender_country": "US",
+    "recipient_name": "Jane Smith",
+    "recipient_country": "CA",
+    "amount": 1000.00,
+    "currency": "USD"
+  }'
+```
 
-### Important Notes
+## 🧪 Testing
 
-- Always update README.md when adding new features
-- Document new environment variables
-- Add tests for new functionality
-- Update API documentation
+### Test Accounts
 
-## 📝 License
+| Bank | Routing | Account | Behavior |
+|------|---------|---------|----------|
+| 🇺🇸 US | 021000021 | 1234567890 | Normal (100K balance) |
+| 🇺🇸 US | 021000021 | 9999990001 | Always NSF |
+| 🇺🇸 US | 021000021 | 9999990002 | Slow (10s delay) |
+| 🇺🇸 US | 021000021 | 9999990003 | Random returns |
+| 🇨🇦 CA | 00012345 | 8765432100 | Normal (130K balance) |
+| 🇨🇦 CA | 00012345 | 9999990101 | Always NSF |
 
-Copyright © 2024 APEX Payment Rail. All rights reserved.
+### Running Tests
 
-## 🆘 Support
+```bash
+# Quick transfer test
+apex test transfer
 
-- GitHub Issues: [github.com/apex/payment-rail/issues](https://github.com/apex/payment-rail/issues)
-- Documentation: [docs/](./docs/)
-- Email: support@apex.com
+# Verbose mode with custom amount
+apex test transfer -v -a 500
+
+# Skip account verification (faster)
+apex test transfer --skip-verification
+
+# Manual curl test
+curl -X POST http://localhost:8181/api/v1/transfers \
+  -H "Content-Type: application/json" \
+  -d '{
+    "transfer_type": "debit",
+    "routing_number": "021000021",
+    "account_number": "1234567890",
+    "amount": 100.00,
+    "currency": "USD",
+    "reference": "TEST-001"
+  }'
+```
+
+## 🔐 Security
+
+### API Authentication
+
+All API calls require authentication via API key:
+
+```bash
+curl -H "X-API-Key: your-api-key" http://localhost:8000/api/v1/...
+```
+
+### Idempotency
+
+POST operations support idempotency via the `Idempotency-Key` header:
+
+```bash
+curl -X POST http://localhost:8090/api/v1/transfers \
+  -H "Idempotency-Key: unique-request-id" \
+  ...
+```
+
+## 📊 Monitoring
+
+### Dashboards
+
+| Dashboard | URL | Credentials |
+|-----------|-----|-------------|
+| Grafana | http://localhost:3000 | admin / apex_admin |
+| Jaeger | http://localhost:16686 | - |
+| Kafka UI | http://localhost:8085 | - |
+| PgAdmin | http://localhost:5050 | admin@apex.com / apex_admin |
+| Redis Insight | http://localhost:8089 | - |
+
+### Health Endpoints
+
+All services expose health endpoints:
+
+```bash
+# Check individual services
+curl http://localhost:8181/api/v1/health     # Fake Bank US
+curl http://localhost:8182/api/v1/health     # Fake Bank CA
+curl http://localhost:8090/actuator/health   # Orchestrator
+curl http://localhost:8091/actuator/health   # Ledger
+curl http://localhost:8092/actuator/health   # Treasury
+curl http://localhost:8093/actuator/health   # FX
+curl http://localhost:8094/actuator/health   # Compliance
+```
+
+## 🗺️ Roadmap
+
+- [x] Core microservices (Ledger, Treasury, FX, Compliance)
+- [x] Fake bank simulators
+- [x] CLI tooling
+- [x] Docker Compose orchestration
+- [ ] Production bank connectors (ACH, FedNow, EFT, Interac)
+- [ ] Kubernetes deployment configs
+- [ ] ML-based fraud detection
+- [ ] Mobile/Web SDKs
+- [ ] Multi-region deployment
+
+## 📜 License
+
+MIT License - see [LICENSE](LICENSE) for details.
 
 ---
 
+<div align="center">
+
 **Built with ❤️ for the future of cross-border payments**
+
+</div>

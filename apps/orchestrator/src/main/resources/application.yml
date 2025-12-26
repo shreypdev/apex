@@ -1,0 +1,102 @@
+spring:
+  application:
+    name: payment-orchestrator
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/apex}
+    username: ${SPRING_DATASOURCE_USERNAME:apex_user}
+    password: ${SPRING_DATASOURCE_PASSWORD:apex_password}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        show_sql: false
+        format_sql: true
+        use_sql_comments: true
+        jdbc:
+          batch_size: 25
+          batch_versioned_data: true
+        order_inserts: true
+        order_updates: true
+
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      retries: 3
+    consumer:
+      group-id: payment-orchestrator
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      auto-offset-reset: earliest
+      properties:
+        spring.json.trusted.packages: "*"
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  compression:
+    enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+  endpoint:
+    health:
+      show-details: always
+
+apex:
+  services:
+    ledger:
+      url: ${LEDGER_SERVICE_URL:http://localhost:8091}
+    treasury:
+      url: ${TREASURY_SERVICE_URL:http://localhost:8092}
+    fx:
+      url: ${FX_SERVICE_URL:http://localhost:8093}
+    compliance:
+      url: ${COMPLIANCE_SERVICE_URL:http://localhost:8094}
+
+  banks:
+    us:
+      url: ${US_BANK_URL:http://localhost:8181}
+      timeout: 30000
+    ca:
+      url: ${CA_BANK_URL:http://localhost:8182}
+      timeout: 30000
+
+  transfer:
+    max-retry-attempts: 3
+    saga-timeout: 300000
+    webhook-timeout: 10000
+
+logging:
+  level:
+    com.apex: DEBUG
+    org.springframework.web: INFO
+    org.hibernate.SQL: WARN
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %logger{36} - %msg%n"

@@ -1,227 +1,302 @@
 version: '3'
 
 vars:
+  PROJECT_NAME: apex
   DOCKER_COMPOSE: docker compose
-  US_BANK_URL: http://localhost:8181
-  CA_BANK_URL: http://localhost:8182
-  ORCHESTRATOR_URL: http://localhost:8090
 
 tasks:
-  # Infrastructure tasks
+  # ============================================
+  # SETUP & ENVIRONMENT
+  # ============================================
+
+  default:
+    desc: Show available tasks
+    cmds:
+      - task --list-all
+
+  setup:
+    desc: Setup development environment
+    cmds:
+      - echo "Setting up APEX development environment..."
+      - task: setup:cli
+      - task: setup:infra
+      - echo "✅ Setup complete! Run 'task up' to start services."
+
+  setup:cli:
+    desc: Install and build CLI
+    dir: apps/cli
+    cmds:
+      - npm install
+      - npm run build
+      - npm link
+      - echo "✅ CLI installed. Use 'apex' command."
+
+  setup:infra:
+    desc: Create required directories and files
+    cmds:
+      - mkdir -p infra/postgres infra/monitoring infra/localstack infra/wiremock
+      - chmod +x infra/postgres/create-multiple-dbs.sh 2>/dev/null || true
+
+  # ============================================
+  # DOCKER COMPOSE OPERATIONS
+  # ============================================
+
   up:
     desc: Start all services
     cmds:
       - "{{.DOCKER_COMPOSE}} up -d"
-      - task: wait-healthy
+      - echo "Services starting... Use 'task logs' to view logs"
+      - task: health:wait
 
-  wait-healthy:
-    desc: Wait for all services to be healthy
+  up:infra:
+    desc: Start only infrastructure (postgres, redis, kafka)
     cmds:
-      - |
-        echo "⏳ Waiting for services to be healthy..."
-        timeout=60
-        elapsed=0
-        while [ $elapsed -lt $timeout ]; do
-          if docker compose ps | grep -q "(healthy)"; then
-            echo "✅ All services are healthy!"
-            exit 0
-          fi
-          sleep 2
-          elapsed=$((elapsed + 2))
-          echo "  Waiting... ($elapsed/$timeout seconds)"
-        done
-        echo "❌ Timeout waiting for services"
-        exit 1
+      - "{{.DOCKER_COMPOSE}} up -d postgres redis zookeeper kafka"
+      - echo "Infrastructure starting..."
+
+  up:banks:
+    desc: Start fake banks only
+    cmds:
+      - "{{.DOCKER_COMPOSE}} up -d fake-bank-us fake-bank-ca"
+
+  up:services:
+    desc: Start all APEX services (orchestrator, ledger, treasury, fx, compliance)
+    cmds:
+      - "{{.DOCKER_COMPOSE}} up -d orchestrator ledger treasury fx compliance"
 
   down:
     desc: Stop all services
     cmds:
       - "{{.DOCKER_COMPOSE}} down"
 
+  down:v:
+    desc: Stop all services and remove volumes
+    cmds:
+      - "{{.DOCKER_COMPOSE}} down -v"
+      - echo "All data volumes removed"
+
   restart:
     desc: Restart all services
     cmds:
-      - task: down
-      - task: up
+      - "{{.DOCKER_COMPOSE}} restart"
 
   logs:
-    desc: Show logs for a service
+    desc: View all logs
     cmds:
-      - "{{.DOCKER_COMPOSE}} logs -f {{.SERVICE | default \"fake-bank-us\"}}"
+      - "{{.DOCKER_COMPOSE}} logs -f"
+
+  logs:service:
+    desc: View logs for specific service (use SERVICE=name)
+    cmds:
+      - "{{.DOCKER_COMPOSE}} logs -f {{.SERVICE}}"
+
+  ps:
+    desc: Show running services
+    cmds:
+      - "{{.DOCKER_COMPOSE}} ps"
+
+  # ============================================
+  # BUILD
+  # ============================================
 
   build:
     desc: Build all services
     cmds:
       - "{{.DOCKER_COMPOSE}} build"
 
-  # Database tasks
-  db:reset:
-    desc: Reset database
+  build:service:
+    desc: Build specific service (use SERVICE=name)
     cmds:
-      - docker exec apex-postgres psql -U apex_user -d apex -c "TRUNCATE TABLE fake_bank_accounts RESTART IDENTITY CASCADE;"
-      - task: db:seed
+      - "{{.DOCKER_COMPOSE}} build {{.SERVICE}}"
+
+  build:no-cache:
+    desc: Build all services without cache
+    cmds:
+      - "{{.DOCKER_COMPOSE}} build --no-cache"
+
+  # ============================================
+  # DATABASE
+  # ============================================
+
+  db:console:
+    desc: Connect to PostgreSQL console
+    cmds:
+      - docker exec -it apex-postgres psql -U apex_user -d apex
+
+  db:reset:
+    desc: Reset database (drop and recreate)
+    cmds:
+      - "{{.DOCKER_COMPOSE}} stop postgres"
+      - docker volume rm apex_postgres_data 2>/dev/null || true
+      - "{{.DOCKER_COMPOSE}} up -d postgres"
+      - sleep 5
+      - echo "Database reset complete"
 
   db:seed:
     desc: Seed database with test data
     cmds:
-      - docker exec apex-postgres psql -U apex_user -d apex -f /docker-entrypoint-initdb.d/02-seed.sql
+      - docker exec -i apex-postgres psql -U apex_user -d apex < infra/postgres/seed.sql
 
-  db:console:
-    desc: Open PostgreSQL console
+  db:migrate:
+    desc: Run database migrations
     cmds:
-      - docker exec -it apex-postgres psql -U apex_user -d apex
+      - docker exec -i apex-postgres psql -U apex_user -d apex < infra/postgres/init.sql
 
-  # Testing tasks
-  test:
-    desc: Run all tests
-    deps: [test:health]
+  # ============================================
+  # REDIS
+  # ============================================
+
+  redis:console:
+    desc: Connect to Redis console
     cmds:
-      - task: test:transfer
+      - docker exec -it apex-redis redis-cli -a apex_redis_password
 
-  test:health:
+  redis:flush:
+    desc: Flush all Redis data
+    cmds:
+      - docker exec apex-redis redis-cli -a apex_redis_password FLUSHALL
+
+  # ============================================
+  # HEALTH & TESTING
+  # ============================================
+
+  health:
     desc: Check health of all services
     cmds:
       - |
-        echo "🏥 Checking service health..."
-        curl -s {{.US_BANK_URL}}/health | jq -r '.status' | grep -q healthy && echo "✅ US Bank: Healthy" || echo "❌ US Bank: Unhealthy"
-        curl -s {{.CA_BANK_URL}}/health | jq -r '.status' | grep -q healthy && echo "✅ CA Bank: Healthy" || echo "❌ CA Bank: Unhealthy"
+        echo "Checking service health..."
+        services=("fake-bank-us:8181" "fake-bank-ca:8182" "orchestrator:8090" "ledger:8091" "treasury:8092" "fx:8093" "compliance:8094")
+        for svc in "${services[@]}"; do
+          name=$(echo $svc | cut -d: -f1)
+          port=$(echo $svc | cut -d: -f2)
+          status=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:$port/api/v1/health 2>/dev/null || echo "DOWN")
+          if [ "$status" = "200" ]; then
+            echo "✅ $name: healthy"
+          else
+            echo "❌ $name: $status"
+          fi
+        done
+
+  health:wait:
+    desc: Wait for services to be healthy
+    cmds:
+      - |
+        echo "Waiting for services..."
+        for i in {1..30}; do
+          status=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8181/api/v1/health 2>/dev/null || echo "0")
+          if [ "$status" = "200" ]; then
+            echo "✅ Services are ready!"
+            exit 0
+          fi
+          echo "Waiting... ($i/30)"
+          sleep 2
+        done
+        echo "⚠️ Timeout waiting for services"
+
+  test:
+    desc: Run all tests
+    cmds:
+      - task: test:health
+      - task: test:transfer
+
+  test:health:
+    desc: Run health check tests
+    cmds:
+      - |
+        echo "Testing health endpoints..."
+        curl -s http://localhost:8181/api/v1/health | jq .
+        curl -s http://localhost:8182/api/v1/health | jq .
 
   test:transfer:
-    desc: Test end-to-end transfer
-    vars:
-      TIMESTAMP:
-        sh: date +%s
-      US_ACCOUNT: "1234567890"
-      CA_ACCOUNT: "8765432100"
-      AMOUNT: "1000.00"
+    desc: Run end-to-end transfer test
+    dir: apps/cli
     cmds:
-      - echo "💸 Testing transfer from US to CA..."
+      - node dist/index.js test transfer
+
+  test:transfer:verbose:
+    desc: Run transfer test with verbose output
+    dir: apps/cli
+    cmds:
+      - node dist/index.js test transfer --verbose
+
+  # ============================================
+  # CLI
+  # ============================================
+
+  cli:
+    desc: Run APEX CLI command (use CMD=command)
+    dir: apps/cli
+    cmds:
+      - node dist/index.js {{.CMD}}
+
+  cli:help:
+    desc: Show CLI help
+    dir: apps/cli
+    cmds:
+      - node dist/index.js --help
+
+  # ============================================
+  # SERVICE-SPECIFIC
+  # ============================================
+
+  fake-bank:test:
+    desc: Test fake bank APIs
+    cmds:
       - |
-        # Check initial balances
-        US_BALANCE=$(curl -s -X POST {{.US_BANK_URL}}/api/v1/accounts/balance \
+        echo "Testing US Bank..."
+        curl -s -X POST http://localhost:8181/api/v1/accounts/balance \
           -H "Content-Type: application/json" \
-          -d '{"routing_number": "021000021", "account_number": "{{.US_ACCOUNT}}"}' | jq -r '.available_balance')
-        echo "  US Balance: $${US_BALANCE} USD"
-      - |
-        # Initiate transfer
-        RESPONSE=$(curl -s -X POST {{.US_BANK_URL}}/api/v1/transfers \
+          -d '{"routing_number": "021000021", "account_number": "1234567890"}' | jq .
+        
+        echo "\nTesting CA Bank..."
+        curl -s -X POST http://localhost:8182/api/v1/accounts/balance \
           -H "Content-Type: application/json" \
-          -d '{
-            "transfer_type": "debit",
-            "routing_number": "021000021",
-            "account_number": "{{.US_ACCOUNT}}",
-            "amount": "{{.AMOUNT}}",
-            "currency": "USD",
-            "reference": "TEST-{{.TIMESTAMP}}",
-            "idempotency_key": "test-{{.TIMESTAMP}}"
-          }')
-        TRANSFER_ID=$(echo $RESPONSE | jq -r '.transfer_id')
-        echo "  Transfer ID: ${TRANSFER_ID}"
-      - sleep 2
-      - |
-        # Check final balance
-        US_FINAL=$(curl -s -X POST {{.US_BANK_URL}}/api/v1/accounts/balance \
-          -H "Content-Type: application/json" \
-          -d '{"routing_number": "021000021", "account_number": "{{.US_ACCOUNT}}"}' | jq -r '.available_balance')
-        echo "  Final US Balance: $${US_FINAL} USD"
-        echo "✅ Transfer completed successfully!"
+          -d '{"routing_number": "00012345", "account_number": "8765432100"}' | jq .
 
-  # LocalStack tasks
-  localstack:init:
-    desc: Initialize LocalStack resources
+  fx:rates:
+    desc: Get current FX rates
     cmds:
-      - |
-        echo "🔧 Initializing LocalStack..."
-        # Create S3 buckets
-        aws --endpoint-url=http://localhost:4566 s3 mb s3://apex-documents 2>/dev/null || true
-        aws --endpoint-url=http://localhost:4566 s3 mb s3://apex-reports 2>/dev/null || true
-        # Create DynamoDB tables
-        aws --endpoint-url=http://localhost:4566 dynamodb create-table \
-          --table-name apex-idempotency \
-          --attribute-definitions AttributeName=key,AttributeType=S \
-          --key-schema AttributeName=key,KeyType=HASH \
-          --provisioned-throughput ReadCapacityUnits=5,WriteCapacityUnits=5 \
-          2>/dev/null || true
-        echo "✅ LocalStack initialized"
+      - curl -s http://localhost:8093/api/v1/rates | jq .
 
-  localstack:status:
-    desc: Check LocalStack status
+  # ============================================
+  # DEVELOPMENT
+  # ============================================
+
+  dev:orchestrator:
+    desc: Run orchestrator in development mode
+    dir: apps/orchestrator
     cmds:
-      - |
-        echo "📊 LocalStack Status:"
-        aws --endpoint-url=http://localhost:4566 s3 ls
-        aws --endpoint-url=http://localhost:4566 dynamodb list-tables
+      - ./gradlew bootRun
 
-  # Development tasks
-  dev:
-    desc: Start development environment
+  dev:ledger:
+    desc: Run ledger in development mode
+    dir: apps/ledger
     cmds:
-      - task: up
-      - task: logs
+      - ./gradlew bootRun
 
-  dev:rebuild:
-    desc: Rebuild and restart a service
-    vars:
-      SERVICE: '{{default "fake-bank-us" .SERVICE}}'
-    cmds:
-      - "{{.DOCKER_COMPOSE}} stop {{.SERVICE}}"
-      - "{{.DOCKER_COMPOSE}} build {{.SERVICE}}"
-      - "{{.DOCKER_COMPOSE}} up -d {{.SERVICE}}"
-      - echo "✅ {{.SERVICE}} rebuilt and restarted"
+  # ============================================
+  # CLEANUP
+  # ============================================
 
-  # Monitoring tasks
-  monitor:redis:
-    desc: Monitor Redis
-    cmds:
-      - docker exec apex-redis redis-cli -a apex_redis_password MONITOR
-
-  monitor:kafka:
-    desc: Open Kafka UI
-    cmds:
-      - open http://localhost:8090 || xdg-open http://localhost:8090
-
-  monitor:grafana:
-    desc: Open Grafana dashboard
-    cmds:
-      - open http://localhost:3000 || xdg-open http://localhost:3000
-
-  # Cleanup tasks
   clean:
-    desc: Clean everything (containers, volumes, networks)
-    prompt: This will delete all data. Continue?
+    desc: Clean build artifacts
     cmds:
-      - "{{.DOCKER_COMPOSE}} down -v --remove-orphans"
+      - find . -name "build" -type d -exec rm -rf {} + 2>/dev/null || true
+      - find . -name "node_modules" -type d -exec rm -rf {} + 2>/dev/null || true
+      - find . -name "dist" -type d -exec rm -rf {} + 2>/dev/null || true
+      - echo "Build artifacts cleaned"
+
+  clean:docker:
+    desc: Clean Docker resources
+    cmds:
       - docker system prune -f
-      - echo "🧹 Cleanup complete!"
+      - docker volume prune -f
+      - echo "Docker resources cleaned"
 
-  # Service-specific tasks
-  fake-bank:restart:
-    desc: Restart fake banks
+  nuke:
+    desc: Full cleanup - removes all containers, volumes, and builds
     cmds:
-      - "{{.DOCKER_COMPOSE}} restart fake-bank-us fake-bank-ca"
-
-  fake-bank:logs:
-    desc: Show fake bank logs
-    cmds:
-      - "{{.DOCKER_COMPOSE}} logs -f fake-bank-us fake-bank-ca"
-
-  # Utility tasks
-  ports:
-    desc: Show all exposed ports
-    cmds:
-      - |
-        echo "🔌 Service Ports:"
-        echo "  PostgreSQL:    5432"
-        echo "  Redis:         6379"
-        echo "  Kafka:         9092"
-        echo "  Fake Bank US:  8181"
-        echo "  Fake Bank CA:  8182"
-        echo "  Orchestrator:  8090"
-        echo "  Grafana:       3000"
-        echo "  Jaeger:        16686"
-        echo "  MailHog:       8025"
-
-  help:
-    desc: Show available tasks
-    cmds:
-      - task --list-all
+      - task: down:v
+      - task: clean
+      - task: clean:docker
+      - echo "🧹 Full cleanup complete"

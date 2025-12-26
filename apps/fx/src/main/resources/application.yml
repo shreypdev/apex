@@ -1,0 +1,34 @@
+spring:
+  application:
+    name: fx-service
+
+  data:
+    redis:
+      host: ${SPRING_REDIS_HOST:localhost}
+      port: ${SPRING_REDIS_PORT:6379}
+      password: ${SPRING_REDIS_PASSWORD:apex_redis_password}
+
+  cache:
+    type: redis
+    redis:
+      time-to-live: 10000 # 10 seconds cache TTL for FX quotes
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  level:
+    apex.fx: INFO
+
